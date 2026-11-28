@@ -1,4 +1,4 @@
-/* coolest.co/kba web shell for the TV app: START overlay (Design B: Start, phone-mic QR, leaderboard link), high-score moments. */
+/* coolest.co/kba web shell for the TV app: START overlay (Design B: Start, phone-mic QR), high-score moments. */
 (function () {
   'use strict';
   var BASE = '/kba', ROOM = window.KTV_ROOM;
@@ -21,7 +21,7 @@
 
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  var ov, qrBox, startBtn, lbBtn, phBtn, pl, focusIdx = 0, dev = 'desktop';
+  var ov, qrBox, startBtn, phBtn, pl, focusIdx = 0, dev = 'desktop';
   // Layout follows html[data-device]: phone (the on-device game), desktop, tv. Same rules as the entry pages; ?device=phone|desktop|tv forces one (QA).
   function detect() {
     var de = document.documentElement, ua = navigator.userAgent || '', fm = /[?&]device=(phone|desktop|tv)\b/.exec(location.search);
@@ -54,10 +54,10 @@
       '<p class="sp-hint ks-tip">Use the <span class="k-kbd">arrow keys</span> and <span class="k-kbd">OK</span></p></div></div>' +
       '<div class="ks-ov" id="ksOv"><div class="ks-card"><button class="k-btn ks-x" id="ksX" type="button" aria-label="Close">' + SP('x') + '</button><span class="k-label">Phone mic &amp; controller</span>' +
       '<div class="ks-qr" id="ksQr"><div class="ks-wait">Loading code\u2026</div></div><div class="ks-scan">Scan with your phone camera</div><div class="ks-players" id="ksPl"></div></div></div></div>' +
-      '<footer class="sp-foot"><nav class="sp-links"><a class="k-link" id="ksLb" href="' + BASE + '/leaderboard">' + SP('bars') + 'Leaderboard</a><a class="k-link" id="ksLegal" href="' + BASE + '/about">Disclaimer</a></nav>' +
+      '<footer class="sp-foot"><nav class="sp-links"><a class="k-link" id="ksLegal" href="' + BASE + '/about">Disclaimer</a></nav>' +
       '<p class="sp-legal">A private, non-commercial fan project for family and friends. Not for sale, no ads or fees.</p></footer></main>';
     document.body.appendChild(ov);
-    qrBox = ov.querySelector('#ksQr'); startBtn = ov.querySelector('#ksGo'); lbBtn = ov.querySelector('#ksLb'); legal = ov.querySelector('#ksLegal'); pl = ov.querySelector('#ksPl'); phBtn = ov.querySelector('#ksPh');
+    qrBox = ov.querySelector('#ksQr'); startBtn = ov.querySelector('#ksGo'); legal = ov.querySelector('#ksLegal'); pl = ov.querySelector('#ksPl'); phBtn = ov.querySelector('#ksPh');
     if (dev !== 'desktop') phBtn.style.display = 'none';   // TV shows the QR card inline; the phone is the screen itself
     if (dev === 'tv') ov.querySelector('.ks-tip').style.display = '';
     else ov.querySelector('.ks-tip').style.display = 'none';
@@ -98,7 +98,7 @@
     if (qrIsOpen) { var x = ov.querySelector('#ksX'); x.focus(); } else setFocus(focusEls().indexOf(phBtn) >= 0 ? focusEls().indexOf(phBtn) : 0);
   }
   function shown(e) { return e && e.style.display !== 'none' && e.getClientRects().length > 0; }
-  function focusEls() { return [startBtn, onBtn, phBtn, lbBtn, legal].filter(shown); }
+  function focusEls() { return [startBtn, onBtn, phBtn, legal].filter(shown); }
   function setFocus(i) { var els = focusEls(); if (!els.length) return; focusIdx = (i + els.length) % els.length; (els[focusIdx] || startBtn).focus(); }
   // The room relay can be unavailable (daily Durable Objects limit): say so under the QR instead of showing a code that cannot connect, and re-check every minute.
   var relayTimer = 0;

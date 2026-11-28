@@ -2577,7 +2577,6 @@
       if (performance.now() - menuActAt < 280) return; if ((el = t.closest('#rsBtns .rs-btn'))) { rsFocus(Array.prototype.indexOf.call($('rsBtns').children, el)); menuActAt = performance.now(); ptrKey(13); } else if (RS.phase === 'win' && t.closest('#results')) ptrKey(13);
     }
   }, true);
-
   document.addEventListener('keydown', function (e) {
     if (screen !== 'home' || BUSY.on) return;
     var t = e.target, k = e.keyCode || e.which;
