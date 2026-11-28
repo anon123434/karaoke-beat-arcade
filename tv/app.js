@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   var CFG = window.KARAOKE_CONFIG;
-  var BUILD = 'v13.16';
+  var BUILD = 'v13.18.5';
+  window.KTV_BUILD = BUILD;   // v13.18.5: cache-bust song.json + static assets
   var DEV = window.KaraokeDev = { overlay: true, tiles: true, feedback: true, lyrics: true, hud: true, bg: true };
   var S = window.KaraokeScoring;
   var $ = function (id) { return document.getElementById(id); };
@@ -13,6 +14,7 @@
 
   // ---------- stage scaling (designed at 1920x1080) ----------
   // safeScale < 1 shrinks the whole 1920x1080 stage (for TVs with overscan); remembered per TV
+  var PHONE = !!window.KTV_PHONE, TOUCHY = !!window.KTV_TOUCH;   // v13.18.6 phone play: flags set by the inline script in index.html (never on a TV or a computer)
   var safeScale = +(localStorage.getItem('karaoke.safeScale') || 1);
   var imeLock = false, fitBusy = false, fitIgnored = 0, lastGood = { w: 1920, h: 1080 };
   function fit() {
@@ -59,7 +61,7 @@
     ['home', 'game', 'results', 'calib', 'sync'].forEach(function (s) { $(s).classList.toggle('active', s === id); });
   }
 
-  // ---------- songs: built-in Twinkle + optional Stingray featured song ----------
+  // ---------- songs: catalog from songs/index.json (+ optional Stingray featured song) ----------
   var songs = [], selected = 0, focusCal = false;
   function prepSong(s) {
     var lo = 127, hi = 0;
@@ -68,7 +70,7 @@
     if (s.scorable == null) s.scorable = s.notes.length > 0;
     return s;
   }
-  function selectSong(i) { if (MTZ) mtFocusSet(false);
+  function selectSong(i) { if (MTZ) mtFocusSet(false); if (BLZ) blFocusSet(false);
     prepLines(songs[i]);
     selected = i; song = songs[i];
     var cards = document.querySelectorAll('.song-card');
@@ -83,7 +85,7 @@
     showCalInfo(); if (typeof renderPlay === 'function') renderPlay();
     renderPreviewCard(); pvSchedule(); try { warmArt(); } catch (e) {}
   }
-  // TV widget (file://): songs + audio stream from the local server, so the package stays small and new songs need no reinstall.
+  // TV widget (file://): songs + audio stream from the Mac mini server, so the package stays small and new songs need no reinstall.
   var REMOTE_SONGS = !/^https?:/.test(location.protocol), SONG_BASE = REMOTE_SONGS ? CFG.server + '/songs/' : 'songs/';
   source = new KaraokeSongs.LocalSongSource(SONG_BASE);
   function addCard(i, s, extraArtist, icon, chips) {
@@ -117,10 +119,10 @@
     $('moreBelow').textContent = below ? '\u25bc ' + below + ' more' : '';
     $('songCount').textContent = visList ? '\u00b7 ' + visList.length + ' match' + (visList.length === 1 ? '' : 'es') : '\u00b7 ' + (i + 1) + ' / ' + cards.length;
   }
-  var ICONS = { twinkle: '★', 'amazing-grace': '✦' };
+  var ICONS = {};
   KaraokeSongs.getJson(SONG_BASE + 'index.json', function (err, list) {
-    if (err && REMOTE_SONGS) { setTimeout(function () { toast('Can\u2019t reach the song server on the server (' + CFG.server + ') \u2014 check it\u2019s on, then reopen the app.', 15000); }, 1500); }
-    if (err) list = [{ id: 'twinkle' }];
+    if (err && REMOTE_SONGS) { setTimeout(function () { toast('Can\u2019t reach the song server on the Mac mini (' + CFG.server + ') \u2014 check it\u2019s on, then reopen the app.', 15000); }, 1500); }
+    if (err) list = [];   // no built-in demo song (Twinkle / Amazing Grace were removed from the catalog)
     var pending = list.length, loaded = [];
     list.forEach(function (entry, i) {
       source.load(entry.id, function (e, s) {
@@ -139,7 +141,8 @@
   });
 
 
-  // ---------- v13.7: Record map (lay out your own beat pattern with the controller, save it on the server) ----------
+  // ---------- v13.7: Record map (lay out your own beat pattern with the controller, save it on the Mac mini) ----------
+  var ADMIN = { on: false, token: '' };   // v13.16.1: Beat mapping (was Record map) is admin-only: the Mac server turns it on (localhost) and tells only this TV
   var REC = { ui: null, idx: 0, draft: null, hist: [], dirty: false, sec: 0, a: 0, b: 0, snap: 2, speed: 0, count: true, lane: 0, active: null, preview: null, warn: false, msg: '' };
   var SNAPS = [['1/4', 1], ['1/8', 2], ['1/16', 4], ['off', 0]], SPEEDS = [1, 0.75];
   function recBeatLen(t) { var bt = song.beats && song.beats.t; if (!bt || bt.length < 2) return 0.5; var k = 0; while (k < bt.length - 2 && bt[k + 1] <= t) k++; return bt[k + 1] - bt[k]; }
@@ -162,11 +165,17 @@
     if (p.a != null) { REC.a = p.a; REC.b = p.b; }
   }
   function recOpen() {
-    if (!song || !(song.beats && song.beats.t)) { toast('This song has no beat grid yet, so it can\u2019t be recorded.', 4000); return; }
+    if (!ADMIN.on) return;
+    if (!song || !(song.beats && song.beats.t)) { toast('This song has no beat grid yet, so it can\u2019t be beat-mapped.', 4000); return; }
     var C = song.custom;
     REC.draft = { ev: C && C.ev ? C.ev.map(function (e) { return e.slice(); }) : [], sections: C && C.sections ? C.sections.map(function (r) { return r.slice(); }) : [], merge: C ? C.merge !== false : true };
     REC.hist = []; REC.dirty = false; REC.idx = 0; REC.warn = false; REC.lane = 0; REC.msg = C && C.ev && C.ev.length ? 'Loaded your saved map (' + C.ev.length + ' notes, saved ' + String(C.saved || '').slice(0, 10) + ')' : 'No map for this song yet: record a section to start.';
     recSetPart(0); REC.ui = 'menu'; recRender(); $('recPanel').classList.add('show');
+  }
+  function setAdmin(m) {
+    var was = ADMIN.on; ADMIN.on = !!(m && m.on && typeof m.token === 'string' && m.token.length >= 16); ADMIN.token = ADMIN.on ? m.token : '';
+    if (was && !ADMIN.on) { if (REC.ui) recClose(); if (localStorage.getItem('karaoke.play') === 'rec') localStorage.setItem('karaoke.play', 'sing'); }
+    renderPlay(); if (ADMIN.on !== was && screen === 'home') toast(ADMIN.on ? 'Admin: Beat mapping unlocked (L2 / R2 on the song list)' : 'Admin: Beat mapping locked', 3500);
   }
   function recClose() { REC.ui = null; $('recPanel').classList.remove('show'); renderPlay(); }
   var REC_LANES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -185,8 +194,8 @@
       { k: 'undo', label: '\u27f2 Undo last change', act: REC.hist.length ? recUndo : null, val: REC.hist.length ? REC.hist.length + ' step' + (REC.hist.length > 1 ? 's' : '') : '' },
       { k: 'lane', label: '\u2716 Clear a lane in this section', val: laneName(REC_LANES[REC.lane]), lr: function (x) { REC.lane = (REC.lane + x + REC_LANES.length) % REC_LANES.length; }, act: inSec ? recClearLane : null },
       { k: 'merge', label: 'Outside my sections', val: d.merge ? 'Auto chart plays' : 'Empty (only my notes)', lr: function () { d.merge = !d.merge; REC.dirty = true; } },
-      { k: 'save', label: '\ud83d\udcbe Save my map', act: has || (song.custom && song.custom.ev) ? recSave : null, val: REC.dirty ? 'unsaved changes' : (song.custom && song.custom.ev ? 'saved' : ''), hot: REC.dirty },
-      { k: 'pick', label: 'Play this song with', val: song.pick === 'mine' ? 'My map' : 'Auto map', lr: function () { if (song.custom && song.custom.ev && song.custom.ev.length) togglePick(true); }, act: null },
+      { k: 'save', label: 'Save my map', act: has || (song.custom && song.custom.ev) ? recSave : null, val: REC.dirty ? 'unsaved changes' : (song.custom && song.custom.ev ? 'saved' : ''), hot: REC.dirty },
+      { k: 'pick', label: 'Play this song with', val: song.pick === 'mine' ? 'Pro map' : 'Auto map', lr: function () { if (song.custom && song.custom.ev && song.custom.ev.length) togglePick(true); }, act: null },
       { k: 'exit', label: '\u23cf Back to the song list', act: recExit }
     ];
   }
@@ -210,7 +219,7 @@
     recRender();
   }
   function recExit() {
-    if (REC.dirty && !REC.warn) { REC.warn = true; REC.msg = 'Not saved! Press Back again to throw this take away, or pick \ud83d\udcbe Save'; recRender(); return; }
+    if (REC.dirty && !REC.warn) { REC.warn = true; REC.msg = 'Not saved! Press Back again to throw this take away, or pick Save'; recRender(); return; }
     recClose(); toast(REC.dirty ? 'Recording discarded' : '', 1500);
   }
   function recStart() {
@@ -286,22 +295,22 @@
   function recSave() {
     var d = REC.draft, x = new XMLHttpRequest(), id = song.id, sg = song;
     REC.msg = 'Saving\u2026'; recRender();
-    x.open('POST', CFG.server + '/api/custom-chart'); x.setRequestHeader('Content-Type', 'application/json');
+    x.open('POST', CFG.server + '/api/custom-chart'); x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('X-Admin-Token', ADMIN.token || '');
     x.onload = function () {
       var r = null; try { r = JSON.parse(x.responseText); } catch (e) {}
       if (x.status === 200 && r && r.custom) {
         sg.custom = r.custom; sg.pick = 'mine'; try { localStorage.setItem('karaoke.pick.' + id, 'mine'); } catch (e) {}
-        REC.dirty = false; REC.warn = false; REC.msg = 'Saved \u2713 on the server (version ' + r.version + '). This song now plays My map';
-      } else REC.msg = 'Save failed (' + (r && r.error || x.status) + ') \u2014 try again';
+        REC.dirty = false; REC.warn = false; REC.msg = 'Saved \u2713 on the Mac mini (version ' + r.version + '). This song now plays the saved beat map';
+      } else REC.msg = x.status === 403 ? 'Save refused: admin mode is off on the Mac' : 'Save failed (' + (r && r.error || x.status) + ') \u2014 try again';
       if (REC.ui) recRender(); renderPlay();
     };
-    x.onerror = function () { REC.msg = 'Save failed: can\u2019t reach the server'; if (REC.ui) recRender(); };
+    x.onerror = function () { REC.msg = 'Save failed: can\u2019t reach the Mac mini'; if (REC.ui) recRender(); };
     x.send(JSON.stringify({ id: id, ev: d.ev, sections: d.sections, merge: d.merge }));
   }
   function togglePick(quiet) {
-    if (!song || !(song.custom && song.custom.ev && song.custom.ev.length)) { if (!quiet) toast('No map of yours for this song yet \u2014 pick Record map (R2) and press OK to make one.', 3500); return; }
+    if (!song || !(song.custom && song.custom.ev && song.custom.ev.length)) { if (!quiet) toast('This song has no pro beat map yet.', 3000); return; }
     song.pick = song.pick === 'mine' ? 'auto' : 'mine'; try { localStorage.setItem('karaoke.pick.' + song.id, song.pick); } catch (e) {}
-    renderPlay(); if (!quiet) toast('Beat map for this song: ' + (song.pick === 'mine' ? 'My map (' + song.custom.ev.length + ' notes)' : 'Auto map'), 2500);
+    renderPlay(); if (!quiet) toast('Beat map for this song: ' + (song.pick === 'mine' ? 'Pro map (' + song.custom.ev.length + ' notes)' : 'Auto map'), 2500);
   }
   window.KaraokeTVRecBeats = function () { return song && song.beats ? song.beats.t : []; };
   window.KaraokeTVRec = { state: function () { return { ui: REC.ui, idx: REC.idx, rows: REC.draft ? recRows().map(function (r) { return r.k + '=' + (r.val || ''); }) : [], draft: REC.draft, dirty: REC.dirty, active: REC.active && { a: REC.active.a, b: REC.active.b, n: REC.active.notes.length }, preview: !!REC.preview, msg: REC.msg, pick: song && song.pick, custom: song && song.custom ? song.custom.ev.length : 0 }; },
@@ -311,6 +320,77 @@
   function libOf(s) { return (s && LIB.songs[s.id]) || null; }
   function catId() { return (LIB.cats[catIdx] || LIB.cats[0]).id; }
   function inCat(i) { var c = catId(), s = songs[i]; if (c === 'all') return true; if (c === 'fav') return !!FAVS[s.id]; var L = libOf(s); return !!(L && L.cats.indexOf(c) >= 0); }
+  function inBeats(i) {   // Beats playlist: library.json cat 'beats' (the 23 beatFocus tracks as of v13.18.3)
+    var s = songs[i], L = libOf(s);
+    if (L && L.cats && L.cats.indexOf('beats') >= 0) return true;
+    return !!(s && s.beatFocus);
+  }
+  // Same rule as startGameNow (~L1170): a song can be played as Beat if it has a beat grid, a chart, or a custom map.
+  function beatPlayable(s) {
+    return !!(s && ((s.beats && s.beats.t && s.beats.t.length) || s.chart || (s.custom && s.custom.ev && s.custom.ev.length)));
+  }
+  var beatList = 'playlist';   // 'playlist' (default, curated Beats) | 'all' (every Beat-playable song)
+  try { if (localStorage.getItem('karaoke.beatList') === 'all') beatList = 'all'; } catch (e) {}
+  var BLZ = false, blIdx = 0;
+  function blTabs() { var el = $('beatListSwitch'); return el && !el.hidden ? el.querySelectorAll('[data-bl]') : []; }
+  function beatListCounts() {
+    var pl = 0, all = 0, i; for (i = 0; i < songs.length; i++) { if (inBeats(i)) pl++; if (beatPlayable(songs[i])) all++; }
+    return { playlist: pl, all: all };
+  }
+  function paintBeatList() {
+    var el = $('beatListSwitch'); if (!el) return;
+    var on = playKind() === 'beat';
+    el.hidden = !on;
+    var tabs = el.querySelectorAll('[data-bl]'), mode = beatList === 'all' ? 'all' : 'playlist', i;
+    for (i = 0; i < tabs.length; i++) {
+      var isOn = on && tabs[i].getAttribute('data-bl') === mode;
+      tabs[i].classList.toggle('on', isOn);
+      tabs[i].setAttribute('aria-checked', isOn ? 'true' : 'false');
+    }
+    var n = beatListCounts();
+    if ($('beatListN')) $('beatListN').textContent = String(n.playlist);
+    if ($('beatAllN')) $('beatAllN').textContent = String(n.all);
+    blPaint();
+  }
+  function blPaint() { var t = blTabs(), i; for (i = 0; i < t.length; i++) t[i].classList.toggle('mfocus', BLZ && i === blIdx); }
+  function blFocusSet(on) {
+    on = !!on && playKind() === 'beat' && $('beatListSwitch') && !$('beatListSwitch').hidden;
+    if (on) {
+      MTZ = false; if (typeof mtPaint === 'function') mtPaint();
+      CATZ = false; var r = $('catRail'); if (r) r.classList.remove('focus');
+      var t = blTabs(), i; blIdx = 0; for (i = 0; i < t.length; i++) if (t[i].getAttribute('data-bl') === (beatList === 'all' ? 'all' : 'playlist')) blIdx = i;
+    }
+    BLZ = on; blPaint();
+  }
+  function applyBeatCat() {
+    if (playKind() !== 'beat') return;
+    var i, beatsIdx = -1, allIdx = -1;
+    if (LIB && LIB.cats) for (i = 0; i < LIB.cats.length; i++) { if (LIB.cats[i].id === 'beats') beatsIdx = i; if (LIB.cats[i].id === 'all') allIdx = i; }
+    if (beatList === 'playlist') { if (beatsIdx >= 0) { catIdx = beatsIdx; renderCats(); } }
+    else if (catId() === 'beats' && allIdx >= 0) { catIdx = allIdx; renderCats(); }
+  }
+  function setBeatList(mode, from) {
+    beatList = (mode === 'all') ? 'all' : 'playlist';
+    try { localStorage.setItem('karaoke.beatList', beatList); } catch (e) {}
+    var keep = BLZ;
+    applyBeatCat(); paintBeatList();
+    if (songs && songs.length) applySearch(searchQ, from || 'cat');
+    if (keep) blFocusSet(true);
+  }
+  function blKey(k) {
+    if (!BLZ || focusCal) return false;
+    var t = blTabs();
+    if (k === 37 || k === 39) {
+      blIdx = Math.max(0, Math.min(t.length - 1, blIdx + (k === 39 ? 1 : -1)));
+      if (t[blIdx]) setBeatList(t[blIdx].getAttribute('data-bl'), 'play');
+      blPaint(); return true;
+    }
+    if (k === 40) { blFocusSet(false); return true; }
+    if (k === 38) { blFocusSet(false); mtFocusSet(true); return true; }
+    if (k === 10009 || k === 8 || k === 27) { blFocusSet(false); return true; }
+    if (k === 13) { if (t[blIdx]) setBeatList(t[blIdx].getAttribute('data-bl'), 'play'); return true; }
+    return false;
+  }
   function stars(n) { var o = ''; for (var k = 1; k <= 5; k++) o += k <= n ? '\u2605' : '\u2606'; return o; }
   function barsHtml(el, n) { var b = el.children; for (var k = 0; k < b.length; k++) b[k].className = k < n ? 'on b' + n : ''; }
   function decorateCard(card, s) {
@@ -331,22 +411,22 @@
   // v13.11.1: the category rail is a real column. Once you change category with \u25c0 \u25b6 / L1 / R1 the rail has focus: \u25b2 \u25bc then walk the categories one by one
   // (All Songs at the top, stops there; no wrap, no search). \u25bc past the last category hands focus back to the song list; OK/Back/leaving the screen also do.
   var CATZ = false, homeEnterBlock = 0;
-  function catFocusSet(on) { CATZ = !!on; var r = $('catRail'); if (r) r.classList.toggle('focus', CATZ); if (on && MTZ) mtFocusSet(false); }
+  function catFocusSet(on) { CATZ = !!on; var r = $('catRail'); if (r) r.classList.toggle('focus', CATZ); if (on && MTZ) mtFocusSet(false); if (on && BLZ) blFocusSet(false); }
   // v13.13: the play-style tabs (Sing / Beat / Duet / Jam / Record) above the song list are reachable with the remote: \u25b2 on the first song focuses them,
   // \u25c0 \u25b6 move between tabs, OK picks the style (nothing plays), \u25bc goes back to the list. \u25b2 on the tabs stays there (never opens search).
   var MTZ = false, mtIdx = 0;
-  function mtTabs() { var ms = $('modeSwitch'); return ms ? ms.querySelectorAll('[data-k]') : []; }
+  function mtTabs() { var ms = $('modeSwitch'); return ms ? ms.querySelectorAll('[data-k]:not([hidden])') : []; }
   function mtPaint() { var t = mtTabs(); for (var i = 0; i < t.length; i++) t[i].classList.toggle('mfocus', MTZ && i === mtIdx); var ms = $('modeSwitch'); if (ms) ms.classList.toggle('focus', MTZ); }
   function mtFocusSet(on) {
     MTZ = !!on;
-    if (on) { CATZ = false; var r = $('catRail'); if (r) r.classList.remove('focus'); var t = mtTabs(), k = playKind(); mtIdx = 0; for (var i = 0; i < t.length; i++) if (t[i].getAttribute('data-k') === k) mtIdx = i; }
+    if (on) { if (BLZ) blFocusSet(false); CATZ = false; var r = $('catRail'); if (r) r.classList.remove('focus'); var t = mtTabs(), k = playKind(); mtIdx = 0; for (var i = 0; i < t.length; i++) if (t[i].getAttribute('data-k') === k) mtIdx = i; }
     mtPaint();
   }
   function mtKey(k) {   // returns true when it consumed the key
     if (!MTZ || focusCal) return false;
     var t = mtTabs();
     if (k === 37 || k === 39) { mtIdx = Math.max(0, Math.min(t.length - 1, mtIdx + (k === 39 ? 1 : -1))); mtPaint(); return true; }
-    if (k === 40) { mtFocusSet(false); return true; }
+    if (k === 40) { mtFocusSet(false); if (playKind() === 'beat') blFocusSet(true); return true; }
     if (k === 38) return true;
     if (k === 10009 || k === 8 || k === 27) { mtFocusSet(false); return true; }
     if (k === 13) {
@@ -371,7 +451,8 @@
     $('pvTitle').textContent = song.title; $('pvArtist').textContent = song.artist;
     $('pvChips').innerHTML = [L && L.year > 1900 ? String(L.year) : '', L ? GENRE_NAME[L.genre] || '' : '', fmt(song.duration), FAVS[song.id] ? '\u2665 Favorite' : ''].filter(Boolean).map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('');
     barsHtml($('pvBars'), L ? L.bars : 0); $('pvStars').textContent = stars(L ? L.stars : 0);
-    var k = playKind(); $('pvMode').innerHTML = '<b>' + esc(PLAY_NAME[play()]) + '</b>' + ((k === 'beat' || k === 'duet') && song.custom && song.custom.ev && song.custom.ev.length ? ' \u00b7 ' + (song.pick === 'mine' ? 'My map' : 'Auto map') : '') + ' <small>\u25b3 difficulty</small>';
+    var k = playKind(); $('pvMode').innerHTML = '<b>' + esc(PLAY_NAME[play()]) + '</b>' + ((k === 'beat' || k === 'duet') && song.custom && song.custom.ev && song.custom.ev.length ? ' \u00b7 ' + (song.pick === 'mine' ? 'Pro map' : 'Auto map') : '') + ' <small>\u25b3 difficulty</small>';
+    if (window.KBA_LB) try { KBA_LB.song(song.id, playKind()); } catch (e) {}
   }
   var GENRE_NAME = { rnb: 'R&B', hiphop: 'Hip-Hop', rock: 'Rock', pop: 'Pop', soul: 'Soul', country: 'Country', dance: 'Dance', reggae: 'Reggae', latin: 'Latin', xmas: 'Christmas', kids: 'Sing-along', gospel: 'Gospel' };
   function toggleFav() {
@@ -379,16 +460,16 @@
     var card = $('songList').children[selected]; if (card) card.classList.toggle('fav', on);
     renderCats(); renderPreviewCard(); toast(on ? '\u2665 Added to Favorites' : 'Removed from Favorites', 1800);
     var x = new XMLHttpRequest(); x.open('POST', CFG.server + '/api/favorites'); x.setRequestHeader('Content-Type', 'application/json');
-    x.onerror = function () { toast('Couldn\u2019t save Favorites on the server', 2500); }; x.send(JSON.stringify({ id: song.id, on: on }));
+    x.onerror = function () { toast('Couldn\u2019t save Favorites on the Mac mini', 2500); }; x.send(JSON.stringify({ id: song.id, on: on }));
     if (catId() === 'fav' && !on) applySearch(searchQ, 'cat');
   }
-  function cycleDiff() {   // △: Easy -> Normal -> Hard (-> My map when this song has one) for Beat / Duet
+  function cycleDiff() {   // △: Easy -> Normal -> Hard (-> Pro map when this song has one) for Beat / Duet
     var k = playKind(); if (k !== 'beat' && k !== 'duet') { toast('Difficulty is for Beat and Duet \u2014 switch with L2 / R2', 2200); return; }
     var mine = song && song.custom && song.custom.ev && song.custom.ev.length, d = playDiff(), order = ['easy', 'normal', 'hard'];
     if (mine && song.pick === 'mine') { togglePick(true); localStorage.setItem('karaoke.play', k + '-easy'); }
     else if (d === 'hard' && mine) { togglePick(true); }
     else localStorage.setItem('karaoke.play', k + '-' + order[(order.indexOf(d) + 1) % 3]);
-    renderPlay(); toast('Difficulty: ' + (song.pick === 'mine' && mine ? 'My map' : cap1(playDiff())), 1500);
+    renderPlay(); toast('Difficulty: ' + (song.pick === 'mine' && mine ? 'Pro map' : cap1(playDiff())), 1500);
   }
   function loadLibrary() {
     KaraokeSongs.getJson(SONG_BASE + 'library.json', function (err, L) {
@@ -397,7 +478,7 @@
       x.onload = function () { try { (JSON.parse(x.responseText).ids || []).forEach(function (id) { FAVS[id] = 1; }); } catch (e) {} done(); };
       x.onerror = done; x.send();
     });
-    function done() { var cards = $('songList').children; for (var k = 0; k < cards.length && k < songs.length; k++) decorateCard(cards[k], songs[k]); renderCats(); renderPreviewCard(); }
+    function done() { var cards = $('songList').children; for (var k = 0; k < cards.length && k < songs.length; k++) decorateCard(cards[k], songs[k]); renderCats(); renderPreviewCard(); if (typeof syncPlayList === 'function') { playListKind = ''; syncPlayList(); } }
   }
   // hover preview: after ~400 ms on a song, play its pre-cut 18 s hook (songs/<id>/preview.mp3, faded on the server) through Web Audio.
   // Any move cancels it at once. Never sends 'playing' / game state, so the install idle-guard sees "on the song list".
@@ -433,7 +514,7 @@
     $('ppName').textContent = list.length ? list.map(function (p) { return p.name; }).slice(0, 3).join(' \u00b7 ') : 'Player 1';
     $('ppPts').textContent = POINTS.toLocaleString ? POINTS.toLocaleString('en-US') : String(POINTS);
   }
-  window.KaraokeTVSelect = { state: function () { return { cat: catId(), cats: LIB.cats.map(function (c) { return c.id; }), vis: visList, favs: Object.keys(FAVS), preview: PV.on, want: PV.want, selected: song && song.id }; }, setCat: function (i) { setCat(i, true); }, fav: toggleFav, diff: cycleDiff, stopPreview: pvStop };
+  window.KaraokeTVSelect = { state: function () { var n = typeof beatListCounts === 'function' ? beatListCounts() : { playlist: 0, all: 0 }; return { cat: catId(), cats: LIB.cats.map(function (c) { return c.id; }), vis: visList, favs: Object.keys(FAVS), preview: PV.on, want: PV.want, selected: song && song.id, beatList: playKind() === 'beat' ? beatList : '', beatCounts: n }; }, setCat: function (i) { setCat(i, true); }, beatList: function (m) { if (m) setBeatList(m, 'play'); return beatList; }, fav: toggleFav, diff: cycleDiff, stopPreview: pvStop };
   // ---------- v13.6: song search (type on the TV keyboard, or speak/type on the phone) ----------
   var searchIdx = null, searchQ = '', visList = null, selTimer = 0, SEARCH_BUILD = 0;
   function searchIndex() { if (!searchIdx || SEARCH_BUILD !== songs.length) { searchIdx = KaraokeSearch.index(songs); SEARCH_BUILD = songs.length; } return searchIdx; }
@@ -472,7 +553,11 @@
     searchQ = q.replace(/\s+$/, '');
     var cards = $('songList').children, r = searchQ ? KaraokeSearch.rank(searchIndex(), searchQ) : null, i, set = {};
     if (catId() !== 'all') { if (!r) { r = []; for (i = 0; i < songs.length; i++) r.push({ i: i }); } r = r.filter(function (x) { return inCat(x.i); }); }   // v13.9 category rail
-    if (catId() === 'new' && r) r = r.slice().sort(function (a, b) { var da = (libOf(songs[a.i]) || {}).added || '', db = (libOf(songs[b.i]) || {}).added || ''; return da < db ? 1 : da > db ? -1 : 0; });   // v13.14: Newly Added, newest first
+    if (catId() === 'new' && r) r = r.slice().sort(function (a, b) { var A = libOf(songs[a.i]) || {}, B = libOf(songs[b.i]) || {}, da = A.addedAt || A.added || '', db = B.addedAt || B.added || ''; return da < db ? 1 : da > db ? -1 : 0; });   // v13.18.6: Newly Added by addedAt (ingest time), newest first; falls back to library.json added (YYYY-MM-DD)
+    if (playKind() === 'beat') {   // Beat tab: default is the Beats playlist; All songs lists every Beat-playable track
+      if (!r) { r = []; for (i = 0; i < songs.length; i++) r.push({ i: i }); }
+      r = r.filter(function (x) { return beatList === 'all' ? beatPlayable(songs[x.i]) : inBeats(x.i); });
+    }
     $('songList').classList.toggle('searching', !!r);
     if (r) r.forEach(function (x, n) { set[x.i] = n; });
     for (i = 0; i < cards.length; i++) {
@@ -480,10 +565,17 @@
     }
     visList = r ? r.map(function (x) { return x.i; }) : null;
     $('searchBar').classList.toggle('has', !!searchQ);
-    $('searchEmpty').classList.toggle('show', !!r && !r.length); $('seQ').textContent = searchQ ? '\u201c' + searchQ + '\u201d' + (catId() !== 'all' ? ' in ' + LIB.cats[catIdx].name : '') : 'in ' + LIB.cats[catIdx].name + (catId() === 'fav' ? ' yet \u2014 press \u25a1 on a song' : '');
+    $('searchEmpty').classList.toggle('show', !!r && !r.length);
+    $('seQ').textContent = searchQ ? '\u201c' + searchQ + '\u201d' + (playKind() === 'beat' ? (beatList === 'all' ? ' in All songs' : ' in Beats') : (catId() !== 'all' ? ' in ' + LIB.cats[catIdx].name : '')) : (playKind() === 'beat' ? (beatList === 'all' ? 'in All songs' : 'in the Beats playlist') : ('in ' + LIB.cats[catIdx].name + (catId() === 'fav' ? ' yet \u2014 press \u25a1 on a song' : '')));
     listGeom = null; listY = 0; $('songList').style.transform = 'translate3d(0,0,0)';
     clearTimeout(selTimer);
     var pick = function () {
+      if (from === 'play') {
+        if (visList && visList.length) { if (visList.indexOf(selected) < 0) selectSong(visList[0]); else scrollList(selected); }
+        else if (!visList && songs[selected]) scrollList(selected);
+        else if (visList && !visList.length) { /* empty Beats-or-search list: leave the selection */ }
+        return;
+      }
       if (visList && visList.length) { if (visList.indexOf(selected) !== 0 || focusCal) selectSong(visList[0]); else scrollList(selected); }
       else if (!visList && songs[selected]) selectSong(selected);
       if (visList) $('songCount').textContent = '\u00b7 ' + visList.length + ' match' + (visList.length === 1 ? '' : 'es');
@@ -496,7 +588,7 @@
     var q = String(m.q || '').slice(0, 60);
     if (document.activeElement === $('searchInput')) searchClose(false);
     applySearch(q, m.src === 'voice' ? 'voice' : 'phone');
-    if (q && m.src === 'voice' && m.final) toast('\ud83c\udfa4 Heard \u201c' + q + '\u201d', 2500);
+    if (q && m.src === 'voice' && m.final) toast('Heard \u201c' + q + '\u201d', 2500);
   }
   $('searchInput').addEventListener('input', function () { applySearch(this.value, 'type'); });
   $('searchInput').addEventListener('blur', function () { /* keep the overlay up through Tizen IME focus churn */ });
@@ -505,7 +597,7 @@
   function loadStingray() {
     stingray = new KaraokeSongs.StingraySongSource(CFG.server);
     stingray.status(function (err, st) {
-      if (err || !st || !st.configured || !st.featuredSongId) return; // no credentials: Twinkle only
+      if (err || !st || !st.configured || !st.featuredSongId) return; // no credentials: catalog only
       stingray.load(st.featuredSongId, function (e, s) {
         if (e || !s || !s.audioUrl) { toast('Stingray song unavailable right now.', 4000); return; }
         var idx = songs.length;
@@ -527,7 +619,7 @@
       connectWs();
     });
   }
-  // v13.10: the server pushes {type:'session'} when the hosted room relay comes up / falls back to the local IP
+  // v13.10: the server pushes {type:'session'} when the coolest.co room relay comes up / falls back to the local IP
   var cloudMode = false;
   function applySession(s) {
     cloudMode = !!s.cloud;
@@ -554,10 +646,11 @@
       else if (m.type === 'pitch') onPitch(m);
       else if (m.type === 'session') applySession(m);
       else if (m.type === 'sync' && m.sync && m.sync.byDev && localStorage.getItem('karaoke.sync') === null) saveSync(m.sync, false);   // restore after a reinstall
+      else if (m.type === 'admin') setAdmin(m);   // only the Mac server sends this, only to the TV socket (never to phones)
       else if (m.type === 'guide') setGuide(m.level);
       else if (m.type === 'guide-query') { showGuide(); sendVoiceState(); }
       else if (m.type === 'voice' && m.p) { audio.setVoiceGain(m.p, false, 0); }   // v13.8.1: voice through TV removed (always off)
-      else if (m.type === 'vdelay' && m.p) { voiceMeasured[m.p] = m.ms; toastAny('🎤 ' + pname(m.p) + ': voice delay measured ' + m.ms + ' ms (mouth → TV speaker)', 5000); }
+      else if (m.type === 'vdelay' && m.p) { voiceMeasured[m.p] = m.ms; toastAny(pname(m.p) + ': voice delay measured ' + m.ms + ' ms (mouth → TV speaker)', 5000); }
       else if (m.type === 'search') searchFromPhone(m);
       else if (/^q-/.test(m.type) && window.KTVQueue) KTVQueue.onMsg(m);   // v13.12: q-add / q-del / q-get from phones
       else if (m.type === 'dev') { if (m.action === 'start') { if (songs[m.song]) selectSong(m.song); armedNoPhone = true; startGame(); } else if (m.action === 'home') goHome(); else if (m.action === 'fps') toggleFps(); else if (m.action === 'safe') { safeScale = Math.max(0.85, Math.min(1, +m.value || 1)); localStorage.setItem('karaoke.safeScale', safeScale); fit(); wsSend(viewportReport()); } else if (m.action === 'viewport') wsSend(viewportReport()); else if (m.action === 'probe') wsSend(probe()); else if (m.action === 'enginecheck') engineCheck(+m.song || 0); else if (m.action === 'engine') { if (screen === 'home' && (m.value === 'webaudio' || m.value === 'element')) { localStorage.setItem('karaoke.engine', m.value); location.reload(); } } else if (m.action === 'mute') { audio.volume = m.value === '1' ? 0 : 1; if (audio.master) audio.master.gain.value = m.value === '1' ? 0 : 1; wsSend(probe()); } else if (m.action === 'select') { if (screen === 'home' && songs[+m.song]) selectSong(+m.song); wsSend(probe()); } else if (m.action === 'play') { if (PLAYS.indexOf(m.value) >= 0) { localStorage.setItem('karaoke.play', m.value); renderPlay(); } wsSend(probe()); } else if (m.action === 'pads') { wsSend({ type: 'perf', screen: 'gamepad', build: BUILD, src: window.tizen ? 'tv' : 'browser', ev: { type: 'status' }, info: padInfo() }); } else if (m.action === 'mode') { if (MODES.indexOf(m.value) >= 0) localStorage.setItem('karaoke.mode', m.value); renderHomePlayers(); } else if (m.action === 'flags') { for (var fk in m.flags) DEV[fk] = !!m.flags[fk]; document.body.classList.toggle('nobg', !DEV.bg); } }
@@ -586,9 +679,9 @@
   // ---------- voice monitoring: phone mics -> TV speakers (PCM over wss, jitter buffer, light reverb) ----------
   var srvOff = 0, srvOffs = [], voiceMeasured = {};
   var VOICE_ORDER = ['off', 'low', 'med', 'high'], VOICE_VOL = { off: 0, low: 0.5, med: 0.8, high: 1.1 }, VOICE_NAME = { off: 'Off', low: 'On · Low', med: 'On · Medium', high: 'On · High' };
-  // v13.4: Voice on TV is OFF by default (echo). One-time reset at app start (never mid-song); later choices persist.
+  // v13.4: Nate asked for Voice on TV OFF (echo). One-time reset at app start (never mid-song); later choices persist.
   try { if (localStorage.getItem('karaoke.voiceOffMigrated') !== '1') { localStorage.setItem('karaoke.voiceLevel', 'off'); localStorage.setItem('karaoke.voiceOffMigrated', '1'); } } catch (e) {}
-  // v13.8.1: 'Voice through TV' was removed entirely: always off, any saved value is forced off (no UI to turn it on)
+  // v13.8.1: Nate removed 'Voice through TV' entirely: always off, any saved value is forced off (no UI to turn it on)
   try { localStorage.setItem('karaoke.voiceLevel', 'off'); } catch (e) {}
   function voiceLevel() { return 'off'; }
   function sendVoiceState() { var lv = voiceLevel(); wsSend({ type: 'voice', master: lv !== 'off', vol: VOICE_VOL[lv] }); }
@@ -633,21 +726,44 @@
   // play style: Sing (pitch-scored), Beat (press buttons on the beat, tv/beat.js), or both at once
   var PLAYS = ['sing', 'beat-easy', 'beat-normal', 'beat-hard', 'duet-easy', 'duet-normal', 'duet-hard', 'jam', 'rec'];
   var PLAY_NAME = { sing: 'Sing', 'beat-easy': 'Beat · Easy', 'beat-normal': 'Beat · Normal', 'beat-hard': 'Beat · Hard',
-    'duet-easy': 'Duet · Easy', 'duet-normal': 'Duet · Normal', 'duet-hard': 'Duet · Hard', jam: 'Jam · free play', rec: 'Record map' };
+    'duet-easy': 'Duet · Easy', 'duet-normal': 'Duet · Normal', 'duet-hard': 'Duet · Hard', jam: 'Jam · free play', rec: 'Beat mapping' };
   var QFORCE = false;   // v13.12: a song started from the phone queue is sung (not drummed) whatever the TV's Play setting; cleared when we are back on the song list
-  function play() { if (QFORCE) return 'sing'; var v = localStorage.getItem('karaoke.play'); if (v === 'both') v = 'duet-normal'; return PLAYS.indexOf(v) >= 0 ? v : 'sing'; }
+  function play() { if (QFORCE) return 'sing'; var v = localStorage.getItem('karaoke.play'); if (v === 'both') v = 'duet-normal'; if (v === 'rec' && !ADMIN.on && !REC.active) v = 'sing'; return PLAYS.indexOf(v) >= 0 ? v : 'sing'; }
   function playKind() { var v = play(); return v.split('-')[0]; }          // sing | beat | duet | jam
   function playDiff() { var v = play(); return v.indexOf('-') > 0 ? v.split('-')[1] : 'normal'; }
   function soloBeat() { return G && (G.kind === 'beat' || G.kind === 'jam' || G.kind === 'rec'); }  // no singing lane/scoring
   function renderPlay() {
     var name = PLAY_NAME[play()];
     if ($('playBtnVal')) $('playBtnVal').textContent = name;
-    if ($('playNow')) { $('playNow').textContent = name + ((playKind() === 'beat' || playKind() === 'duet') && song && song.custom && song.custom.ev && song.custom.ev.length ? (song.pick === 'mine' ? ' \u00b7 My map' : ' \u00b7 Auto map') : ''); $('playNow').setAttribute('data-kind', playKind()); }
+    if ($('playNow')) { $('playNow').textContent = name + ((playKind() === 'beat' || playKind() === 'duet') && song && song.custom && song.custom.ev && song.custom.ev.length ? (song.pick === 'mine' ? ' \u00b7 Pro map' : ' \u00b7 Auto map') : ''); $('playNow').setAttribute('data-kind', playKind()); }
     if ($('pmHit') && typeof rumbleLevel === 'function') $('pmHit').textContent = RUMBLE_NAME[rumbleLevel()];
-    var ms = $('modeSwitch'); if (ms) { var k = playKind(); for (var i = 0; i < ms.children.length; i++) { var c = ms.children[i]; if (c.getAttribute('data-k')) c.className = c.getAttribute('data-k') === k ? 'on' : ''; }
+    var ms = $('modeSwitch'); if (ms) { var k = playKind(); for (var i = 0; i < ms.children.length; i++) { var c = ms.children[i]; if (c.getAttribute('data-k') === 'rec') c.hidden = !ADMIN.on; if (c.getAttribute('data-k')) c.className = c.getAttribute('data-k') === k ? 'on' : ''; }
       if (typeof mtPaint === 'function') mtPaint();
       if (typeof renderPreviewCard === 'function' && song) renderPreviewCard();
-      $('msDiff').textContent = (k === 'beat' || k === 'duet') ? cap1(playDiff()) + (song && song.custom && song.custom.ev && song.custom.ev.length ? ' \u00b7 ' + (song.pick === 'mine' ? 'My map' : 'Auto map') : '') : k === 'sing' ? 'Live pitch' : k === 'jam' ? 'Free play' : 'Your map'; }
+      $('msDiff').textContent = (k === 'beat' || k === 'duet') ? cap1(playDiff()) + (song && song.custom && song.custom.ev && song.custom.ev.length ? ' \u00b7 ' + (song.pick === 'mine' ? 'Pro map' : 'Auto map') : '') : k === 'sing' ? 'Live pitch' : k === 'jam' ? 'Free play' : 'Admin only'; }
+    if (typeof paintBeatList === 'function') paintBeatList();
+    if (typeof syncPlayList === 'function') syncPlayList();
+  }
+  // When the Beat tab is selected, the song list defaults to the Beats playlist (library cat 'beats').
+  // All songs (beatList === 'all') lists every track that can actually be played as Beat. Leaving Beat restores the previous category.
+  var playListKind = '', playCatSaved = null;
+  var syncingPlayList = false;
+  function syncPlayList() {
+    if (syncingPlayList) return;   // applySearch may select a song, which calls renderPlay; don't recurse
+    syncingPlayList = true;
+    try {
+      var k = playKind(), i, beatsIdx = -1;
+      for (i = 0; i < LIB.cats.length; i++) if (LIB.cats[i].id === 'beats') beatsIdx = i;
+      if (k === 'beat' && playListKind !== 'beat') {
+        playCatSaved = catIdx;
+        applyBeatCat();
+      } else if (k !== 'beat' && playListKind === 'beat') {
+        if (playCatSaved != null && playCatSaved >= 0 && playCatSaved < LIB.cats.length) { catIdx = playCatSaved; renderCats(); }
+        playCatSaved = null;
+      }
+      playListKind = k;
+      if (songs && songs.length) applySearch(searchQ, 'play');
+    } finally { syncingPlayList = false; }
   }
   function cap1x() {}
   function cap1(x) { return x.charAt(0).toUpperCase() + x.slice(1); }
@@ -655,7 +771,7 @@
   function gameHud(kind) {
     var lvl = 0, stars = '', txt;
     if (beat && beat.prompts.length && song.duration) { var npm = beat.prompts.length / (song.duration / 60); lvl = Math.max(1, Math.min(10, Math.round(npm / 16))); var st = Math.ceil(lvl / 2); stars = new Array(st + 1).join('\u2605') + new Array(6 - st).join('\u2606'); }
-    txt = kind === 'sing' ? '<b>SING</b><span>Live pitch</span>' : kind === 'jam' ? '<b>JAM</b><span>Free play</span>' : kind === 'rec' ? '<b class="rec">\u25cf REC</b><span>Record map</span>' : '<b>' + (REC.preview ? 'PREVIEW' : playDiff().toUpperCase()) + '</b>' + (lvl ? '<span>LV ' + lvl + '</span><i>' + stars + '</i>' : '');
+    txt = kind === 'sing' ? '<b>SING</b><span>Live pitch</span>' : kind === 'jam' ? '<b>JAM</b><span>Free play</span>' : kind === 'rec' ? '<b class="rec">\u25cf REC</b><span>Beat mapping</span>' : '<b>' + (REC.preview ? 'PREVIEW' : playDiff().toUpperCase()) + '</b>' + (lvl ? '<span>LV ' + lvl + '</span><i>' + stars + '</i>' : '');
     $('gPill').innerHTML = txt; $('gpScore').textContent = '0'; $('gpCombo').textContent = '\u00d70'; $('gpMax').textContent = ''; $('gpAcc').textContent = '\u2013'; $('gpAccBar').style.transform = 'scaleX(0)';
   }
   function singPanels(sc) {   // Sing: same right-hand SCORE / COMBO / ACCURACY cards, from the real pitch scorer
@@ -672,7 +788,7 @@
   var PC = { t: 0, lead: 0, rows: [] };
   function pcHtml(r) {
     var c = slotColor(r.slot), lt = G && G.late && G.late[r.slot];
-    return '<div class="pc' + (r.enter ? ' enter' : '') + '" id="pc' + r.slot + '" style="--c:' + c + ';--cb:' + rgba(c, 0.2) + ';--cg:' + rgba(c, 0.45) + '"><img src="' + avatarFor(r.slot) + '" alt=""><div class="pc-m"><div class="pc-n"><span class="pc-p">P' + r.slot + '</span>' + esc(r.name) + (lt ? '<em class="pc-late">joined late</em>' : '') + '<em class="pc-ic">' + (r.sing ? '\ud83c\udfa4' : '\ud83e\udd41') + '</em></div><b id="pcs' + r.slot + '">0</b><u><s id="pce' + r.slot + '"></s></u></div><i class="pc-crown">\u265b</i><em class="sk-tier" id="pct' + r.slot + '"></em></div>';
+    return '<div class="pc' + (r.enter ? ' enter' : '') + '" id="pc' + r.slot + '" style="--c:' + c + ';--cb:' + rgba(c, 0.2) + ';--cg:' + rgba(c, 0.45) + '"><img src="' + avatarFor(r.slot) + '" alt=""><div class="pc-m"><div class="pc-n"><span class="pc-p">P' + r.slot + '</span>' + esc(r.name) + (lt ? '<em class="pc-late">joined late</em>' : '') + '<em class="pc-ic">' + KIcon.svg(r.sing ? 'mic' : 'drum') + '</em></div><b id="pcs' + r.slot + '">0</b><u><s id="pce' + r.slot + '"></s></u></div><i class="pc-crown">\u265b</i><em class="sk-tier" id="pct' + r.slot + '"></em></div>';
   }
   function hudStart(kind) {
     $('gsArt').src = SONG_BASE + song.id + '/art.webp'; $('gsTitle').textContent = song.title; $('gsArtist').textContent = song.artist || '';
@@ -704,7 +820,8 @@
     });
     if (lead !== PC.lead) { if (PC.lead && $('pc' + PC.lead)) $('pc' + PC.lead).classList.remove('lead'); PC.lead = best > 0 ? lead : 0; if (PC.lead) $('pc' + PC.lead).classList.add('lead'); }
   }
-  function singerTag(rating, text) { if (G.kind !== 'duet') return; var el = $('gsgTag'); el.textContent = (text || rating).toUpperCase(); el.className = 'gsg-tag ' + rating; void el.offsetWidth; el.className = 'gsg-tag show ' + rating; }
+  var sgFlip = false;
+  function singerTag(rating, text) { if (G.kind !== 'duet') return; var el = $('gsgTag'); el.textContent = (text || rating).toUpperCase(); sgFlip = !sgFlip; el.className = 'gsg-tag ' + (sgFlip ? 'show ' : 'show2 ') + rating; }   // v13.16.3: alternate two identical keyframes to restart (no forced layout per sung note)
   function bigCombo(n) {
     if (G.kind !== 'duet') return; var el = $('gBigCombo');
     if (n < 3) { if (el.className !== 'g-bigcombo') el.className = 'g-bigcombo'; return; }
@@ -754,13 +871,15 @@
     }
   }
   window.KBA_STREAK = { milestone: skMilestone, tier: skTier, pop: function (host, color, n, m, lost) { skPop(host, color, n, m, true, lost); skSfx(lost ? 'lost' : 'up', m ? m.idx : 0); } };   // online duel HUD (web) uses this for the opponent's streak
-  function cyclePlay() { localStorage.setItem('karaoke.play', PLAYS[(PLAYS.indexOf(play()) + 1) % PLAYS.length]); renderPlay(); }
+  function playsNow() { return ADMIN.on ? PLAYS : PLAYS.filter(function (x) { return x !== 'rec'; }); }
+  function cyclePlay() { var P = playsNow(); localStorage.setItem('karaoke.play', P[(P.indexOf(play()) + 1) % P.length]); renderPlay(); }
   // L2 / R2 on the song list: cycle the four play kinds (Beat → Duet → Jam → Sing), keeping Easy/Normal/Hard when it applies.
   // △ and the Play button still walk every style including difficulty (cyclePlay).
   var PLAY_KINDS = ['beat', 'duet', 'jam', 'sing', 'rec'];
   function cyclePlayKind(dir) {
-    var i = PLAY_KINDS.indexOf(playKind()); if (i < 0) i = PLAY_KINDS.length - 1;
-    var next = PLAY_KINDS[(i + dir + PLAY_KINDS.length) % PLAY_KINDS.length];
+    var K = ADMIN.on ? PLAY_KINDS : PLAY_KINDS.slice(0, 4);
+    var i = K.indexOf(playKind()); if (i < 0) i = K.length - 1;
+    var next = K[(i + dir + K.length) % K.length];
     localStorage.setItem('karaoke.play', (next === 'beat' || next === 'duet') ? next + '-' + playDiff() : next);
     renderPlay();
   }
@@ -771,18 +890,19 @@
   function renderHomePlayers() {
     var list = Object.keys(PLAYERS).map(function (k) { return PLAYERS[k]; });
     $('playersHome').innerHTML = list.length ? list.map(function (p) {
-      return '<span class="pchip' + (p.mic === 'live' ? ' live' : '') + '" style="--c:' + p.color + '"><i></i>' + esc(p.name) + (p.mic === 'live' ? ' 🎤' : '') + '</span>';
+      return '<span class="pchip' + (p.mic === 'live' ? ' live' : '') + '" style="--c:' + p.color + '"><i></i>' + esc(p.name) + (p.mic === 'live' ? ' ' + KIcon.svg('mic') : '') + '</span>';
     }).join('') : '<span class="pnone">No phones yet · up to 4 players</span>';
     var md = mode(), n = list.length;
     $('modeHome').innerHTML = MODE_NAME[md] + (md !== 'party' && n < 2 ? ' <span class="dim">(needs 2 phones — starts as Party until a second mic is live)</span>' : ' <span class="dim">· up to 4 singers</span>');
     $('modeBtnVal').textContent = MODE_NAME[md].split(' · ')[0] + (md === 'battle-alt' ? ' · trade lines' : md === 'battle-same' ? ' · same parts' : '');
-    var showCa = cloudMode ? setupShown : (!certOk || setupShown);   // cloud join needs no certificate
+    var showCa = cloudMode ? setupShown : (!certOk || setupShown);   // coolest.co join needs no certificate
     $('caBox').style.display = showCa && !cloudMode ? '' : 'none';
     $('home').classList.toggle('setup', showCa); if (typeof renderPlayerPill === 'function') renderPlayerPill();
     $('setupHint').textContent = showCa ? '' : 'Phone setup QR hidden · “Add phone” below shows it';
     $('phoneBtnVal').textContent = showCa ? 'hide setup QR' : 'show setup QR';
   }
-  function setPhone(p) {
+  function setPhone(p) { setPhone0(p); if (PHONE && window.KTVMic) KTVMic.hud(); }
+  function setPhone0(p) {
     phone = p;
     PLAYERS = {}; (p.players || []).forEach(function (x) { PLAYERS[x.slot] = x; });
     if (p.certOk && !certOk) { certOk = true; try { localStorage.setItem('karaoke.certOk', '1'); } catch (e) {} }
@@ -790,8 +910,8 @@
     var nLive = (p.players || []).filter(function (x) { return x.mic === 'live'; }).length;
     var el = $('phoneStatus'), hud = (screen === 'game' && soloBeat()) ? document.createElement('div') : $('hudPhone');
     if (!p.connected) { el.className = 'status-pill'; el.textContent = '● Waiting for phone'; hud.className = 'hud-sub bad'; hud.textContent = 'No phone mic connected — not scoring'; return; }
-    if (nLive > 1) { el.className = 'status-pill ok'; el.textContent = '● ' + nLive + ' mics live'; hud.className = 'hud-sub ok'; hud.textContent = '🎤 ' + nLive + ' singers'; }
-    else if (p.mic === 'live') { el.className = 'status-pill ok'; el.textContent = '● iPhone mic live'; hud.className = 'hud-sub ok'; hud.textContent = '🎤 iPhone mic live'; }
+    if (nLive > 1) { el.className = 'status-pill ok'; el.textContent = '● ' + nLive + ' mics live'; hud.className = 'hud-sub ok'; hud.textContent = nLive + ' singers'; }
+    else if (p.mic === 'live') { el.className = 'status-pill ok'; el.textContent = '● iPhone mic live'; hud.className = 'hud-sub ok'; hud.textContent = 'iPhone mic live'; }
     else if (p.mic === 'denied' || p.mic === 'insecure') { el.className = 'status-pill warn'; el.textContent = p.mic === 'insecure' ? '● Phone needs the certificate' : '● Mic permission denied'; hud.className = 'hud-sub bad'; hud.textContent = 'Mic blocked on phone'; }
     else { el.className = 'status-pill warn'; el.textContent = '● Phone connected — tap “Start mic”'; hud.className = 'hud-sub'; hud.textContent = 'Phone connected, mic off'; }
   }
@@ -813,7 +933,7 @@
 
   // ---------- pitch frames from the phone ----------
   // v13.10 de-jitter: phones send one pitch frame per audio hop (fixed sample-clock cadence) with a running seq, so
-  // seq x period is the phone's own timeline. Frames relayed via the cloud relay sometimes arrive in clumps (p90 ~+60 ms);
+  // seq x period is the phone's own timeline. Frames relayed via coolest.co sometimes arrive in clumps (p90 ~+60 ms);
   // we map each frame back to when it was produced: production ~ seq*P + min(arrival - seq*P) over the last ~400 frames.
   // Returns the extra queueing delay (ms) of this frame beyond the best-case path; the phone's lat covers the rest.
   var DJ = {}, dejitterOn = localStorage.getItem('karaoke.dejitter') !== '0';
@@ -836,14 +956,14 @@
     return Math.max(0, Math.min(250, now - (seq * d.P + d.off)));
   }
   function onPitch(m) {
-    var jit = jitterMs(m.p || 0, m.seq, performance.now()); jitStat(jit);
+    var jit = m.local ? 0 : jitterMs(m.p || 0, m.seq, performance.now()); if (!m.local) jitStat(jit);   // v13.18.7: frames from this phone's own mic have no network leg
     if (screen === 'calib' && calFrames && !audio.paused) { calFrames.push({ t: clock() - ((m.lat || 0) + tvLegMs + jit) / 1000, f: m.f > 0 ? m.f : 0 }); return; }
     if (screen !== 'game' || !G || audio.paused) return;
     var slot = m.p || G.slots[0];
     var sc = G.scorers[slot]; if (!sc) return; // phone joined mid-song: not in this round
     // Map arrival to the song timeline the singer heard: subtract network+analysis latency and TV speaker delay.
     G.lat[slot] = m.lat || 0; phoneLatMs = Math.max.apply(null, G.slots.map(function (s) { return G.lat[s] || 0; }));
-    var t = clock() - ((m.lat || 0) + tvLegMs + outLat() + jit) / 1000;
+    var t = clock() - ((m.lat || 0) + (m.local ? 0 : tvLegMs) + outLat() + jit) / 1000;
     var f = m.f > 0 ? m.f : 0;
     sc.addFrame(t, f, m.c);   // scoring uses the raw frames (+ confidence); only the drawn trace is smoothed
     if (!lane) return;
@@ -873,6 +993,7 @@
     if (slots.length > 4) slots = slots.slice(0, 4);
     var md = mode();
     if (md !== 'party' && slots.length < 2) md = 'party';
+    if (window.KBA_ON && KBA_ON.active) { slots = [KBA_ON.slot(all)]; md = 'party'; }   // online 1v1: this screen's singer only
     // v13.12.1: Battle used to keep only the first 2 live mics (slots.slice(0, 2)), so a 3rd/4th
     // singer got no pitch lane and no HUD. Trade-lines now rotate among everyone; same-parts, everyone sings.
     var g = { slots: slots, mode: md, multi: slots.length > 1, scorers: {}, idx: {}, prev: {}, lat: {}, best: [], owner: null, late: {}, told: {} };
@@ -887,7 +1008,7 @@
   }
 
   // ---------- v13.13 join QR on screen + mid-song late join ----------
-  // The QR is the same join link as the home screen (cloud room when the relay is up, the local one when it is down).
+  // The QR is the same join link as the home screen (coolest.co room when the relay is up, the local one when it is down).
   // A phone that joins mid-song and taps Start mic gets a lane/HUD/colour at once and is scored only on the notes from ~0.8 s after it joined (percent of those notes).
   var JQ = { svg: '', cloud: false, drawn: '' }, LATE_LEAD = 0.8;
   function joinQrOn() { try { return localStorage.getItem('karaoke.joinQr') !== '0'; } catch (e) { return true; } }
@@ -946,7 +1067,7 @@
     }
     requestAnimationFrame(function () { requestAnimationFrame(function () { var es = $('pCards').querySelectorAll('.pc.enter'); for (var i = 0; i < es.length; i++) es[i].classList.remove('enter'); }); });
     renderJoinQr(); lateTell(slot, 'in');
-    toastAny('\ud83c\udfa4 ' + pname(slot) + ' joined the song', 3500);
+    toastAny(pname(slot) + ' joined the song', 3500);
     wsSend({ type: 'perf', screen: 'latejoin', build: BUILD, src: window.tizen ? 'tv' : 'browser', song: song.id, slot: slot, at: G.late[slot].at, notes: ids.length, mode: G.mode, singers: G.slots.length });
   }
   function pname(s) { return PLAYERS[s] ? PLAYERS[s].name : 'Player ' + s; }
@@ -984,7 +1105,9 @@
   var GUIDE_NAME = { off: 'Off', low: 'Low', medium: 'Medium', full: 'Full' };
   // v13.8.1: guide vocals default to FULL (one-time reset of the old Low default; later choices persist)
   try { if (localStorage.getItem('karaoke.guideFullMigrated') !== '1') { localStorage.setItem('karaoke.guideLevel', 'full'); localStorage.setItem('karaoke.guideFullMigrated', '1'); } } catch (e) {}
-  function guideLevel() { var v = localStorage.getItem('karaoke.guideLevel'); return GUIDE[v] != null ? v : 'full'; } // default Full
+  var GUIDE_OVR = '';   // v13.18.7: phone mic on the speaker mutes the guide vocal for as long as the mic is live (the user's saved choice is untouched)
+  function guideLevelRaw() { var v = localStorage.getItem('karaoke.guideLevel'); return GUIDE[v] != null ? v : 'full'; } // default Full
+  function guideLevel() { return GUIDE_OVR || guideLevelRaw(); }
   // v11.1 hotfix: on the Tizen TV a 2nd <audio> element (guide) starves the main track's decoder (songs stuck at 0:00/0:01).
   // Guide vocals stay off on the TV until the single-AudioContext engine ships; browsers keep the element path.
   var GUIDE_ELEMENT_OK = !TVLIKE;
@@ -997,12 +1120,12 @@
   function showGuide() {
     var gv = hasGuide() ? GUIDE_NAME[guideLevel()] : !GUIDE_ELEMENT_OK && song && song.guideUrl ? 'next update' : 'not for this song';
     $('guideBtnVal').textContent = gv; $('pmGuide').textContent = gv;
-    $('hudGuide').textContent = hasGuide() ? 'Guide vocals: ' + GUIDE_NAME[guideLevel()] + ' · OK = menu' : 'OK = menu';
+    $('hudGuide').textContent = hasGuide() ? 'Guide vocals: ' + GUIDE_NAME[guideLevel()] + (PHONE ? '' : ' · OK = menu') : (PHONE ? '' : 'OK = menu');
     wsSend({ type: 'guide', level: guideLevel(), available: hasGuide() });
   }
   function setGuide(lv, persist) {
     if (GUIDE[lv] == null) return;
-    if (persist !== false) localStorage.setItem('karaoke.guideLevel', lv);
+    if (persist !== false) { GUIDE_OVR = ''; localStorage.setItem('karaoke.guideLevel', lv); }   // an explicit choice always wins over the mic's automatic mute
     applyGuide(); showGuide();
   }
   function applyGuide() {
@@ -1038,10 +1161,67 @@
   function stopGuide() { if (audio.mode === 'webaudio') audio.setGuideGain(0); if (!guideEl.paused) guideEl.pause(); guideEl.playbackRate = 1; guideDrifts = []; }
 
   // ---------- game flow ----------
+  // v13.16.5: with the guide on, a song starts only once backing + guide vocals are both decoded (loading screen); the engine caps the wait and then falls back to joining mid-song
+  function guideWaits() { return audio.mode === 'webaudio' && hasGuide() && guideLevel() !== 'off'; }
+  function noLyrics(sg) {
+    if (!sg) return true;
+    if (sg.instrumental) return true;   // lyrics-restore: only a true instrumental or a song with no lyric lines hides the panel; beatFocus/turntablism songs with real sung/rapped lines show them (v13.18.1 hid all of them)
+    var L = sg.rawLines || sg.lines;
+    return !L || !L.length;
+  }
+  function awaitingGo() { return !!(startArmed && startArmed.phase !== 'playing'); }
+  function audioIsReady() {
+    if (!song) return false;
+    var g = (typeof guideWaits === 'function' && guideWaits()) ? song.guideUrl : '';
+    if (audio.mode === 'webaudio') return audio.ready(song.audioUrl, g);
+    var el = audio.el || audio;
+    return !el || el.readyState >= 3;
+  }
+  function clearCountdown() { lastCount = ''; var c = $('countdown'); if (c) { c.textContent = ''; c.classList.remove('tick'); } }
+  function kickDecode() {
+    if (!song) return;
+    if (audio.mode === 'webaudio') {
+      if (audio.ensure) audio.ensure(function () {});
+      else if (audio.preload) audio.preload(song.audioUrl, (typeof guideWaits === 'function' && guideWaits()) ? song.guideUrl : '');
+    } else if (audio.el && audio.el.load) { try { audio.el.load(); } catch (e) {} }
+  }
+  function beginCountdown() {
+    busyHide();
+    startArmed = { phase: 'countdown', t0: performance.now() };
+    clearCountdown();
+    if (beat && beat.draw) try { beat.draw(0, 0); } catch (e) {}   // warm gem sprites / highway
+  }
+  function fireGo() {
+    if (!song || !awaitingGo()) return;
+    if (!audioIsReady()) {   // hold on Loading rather than starting out of sync
+      startArmed = { phase: 'loading', t0: performance.now() };
+      busyShow('Loading \u201c' + song.title + '\u201d\u2026', 'Starting when ready');
+      kickDecode();
+      return;
+    }
+    startArmed = null;
+    clearCountdown();
+    var c = $('countdown'); if (c) { c.textContent = 'GO'; c.classList.add('tick'); setTimeout(function () { if (c.textContent === 'GO') { c.textContent = ''; c.classList.remove('tick'); } }, 500); }
+    if (sm) { sm.playing = false; sm.t = 0; sm.perf = performance.now(); }
+    audio.currentTime = REC.active ? REC.active.from : REC.preview ? REC.preview.from : 0;
+    var p = audio.play();
+    if (p && p.catch) p.catch(function (e) { $('lyricCur').textContent = 'Audio blocked: ' + e.message; if (BUSY.on) busyError('Couldn\u2019t start \u201c' + song.title + '\u201d', function () { startGame(); }); });
+    applyGuide();
+    showGuide();
+  }
+  function startCountLabel(elapsed) {
+    if (elapsed < 0.70) return '3';
+    if (elapsed < 1.40) return '2';
+    if (elapsed < 2.10) return '1';
+    return 'GO';
+  }
+
   function startGame() {
     if (!song) return;
+    if (window.KBA_ON && KBA_ON.pickStart && KBA_ON.pickStart(song.id)) return;   // online: PLAY picks the challenge song
     if (BUSY.on && !BUSY.err) return;                       // already loading: ignore repeat presses
-    if (audio.mode === 'webaudio' && !audio.ready(song.audioUrl)) {
+    audio.guideWait = guideWaits();
+    if (audio.mode === 'webaudio' && !audio.ready(song.audioUrl, audio.guideWait ? song.guideUrl : '')) {
       var sg = song; busyShow('Loading \u201c' + sg.title + '\u201d\u2026', 'Back = cancel'); busyWatch(sg);
       requestAnimationFrame(function () { setTimeout(function () { if (BUSY.on && !BUSY.err && song === sg) startGameNow(); }, 0); });   // let the overlay paint first
     } else { busyHide(); startGameNow(); }
@@ -1053,7 +1233,7 @@
     G = setupRound(); scorer = G.scorers[G.slots[0]]; trail = []; finished = false; startConfirmed = false;
     buildScoreboard();
     $('score').textContent = '0'; $('combo').textContent = ''; resetFeedback();
-    var kind = REC.active ? 'rec' : REC.preview ? 'beat' : playKind();
+    var kind = REC.active ? 'rec' : REC.preview ? 'beat' : (window.KBA_ON && KBA_ON.active ? 'sing' : playKind());
     if (kind === 'rec' && !REC.active) kind = 'beat';
     if (kind !== 'sing' && !(song.beats && song.beats.t && song.beats.t.length) && !song.chart) { kind = 'sing'; setTimeout(function () { toastAny('Beat mode: this song has no beat map yet — singing instead', 4000); }, 50); }
     G.kind = kind;
@@ -1062,39 +1242,39 @@
     if (beat) { beat.destroy(); beat = null; }
     if (kit) kit.padOff();
     if (kind === 'beat' || kind === 'jam') { G.multi = false; G.mode = 'party'; G.slots = [G.slots[0]]; G.owner = null; buildScoreboard(); }
-    var input = padList().length ? 'pad' : 'remote';
+    var input = padList().length || (window.KaraokeKeys && KaraokeKeys.full()) ? 'pad' : 'remote';   // keyboard: the full 10-lane layout if chosen in Controls (tv/keys.js, by omnepath)
     if (kind !== 'sing') {
       if (REC.preview) { song.__draft = REC.draft; song.__range = [REC.preview.a - 0.01, REC.preview.b + 0.01]; }
       beat = new KaraokeBeat($('beatTrack'), song, { diff: REC.preview ? 'hard' : playDiff(), input: input, jam: kind === 'jam', rec: kind === 'rec' ? { notes: REC.active.notes, ghost: REC.active.ghost } : null, width: kind === 'duet' ? 600 : 1000, height: kind === 'duet' ? 750 : 760, offsetMs: beatOffsetMs(), onJudge: onBeatJudge });
     }
     delete song.__draft; delete song.__range;
-    G.beatName = input === 'pad' ? '\ud83c\udfae ' + (padName() || 'Controller') : '\ud83d\udcfa Remote';
+    G.beatName = input === 'pad' && padList().length ? (padName() || 'Controller') : window.KaraokeTouch && KaraokeTouch.active() ? 'Touch' : window.tizen ? 'Remote' : 'Keyboard';
     ['beatonly', 'duet', 'jam', 'beatboth'].forEach(function (c) { $('game').classList.remove(c); });
     if (kind === 'beat' || kind === 'rec') $('game').classList.add('beatonly'); else if (kind === 'jam') $('game').classList.add('beatonly', 'jam'); else if (kind === 'duet') $('game').classList.add('duet');
     $('jamHelp').innerHTML = kind === 'jam' ? jamHelp(input) : kind === 'rec' ? recHelp(input) : REC.preview ? '<b>Preview</b> \u2014 your map, ' + fmt(REC.preview.a) + '\u2013' + fmt(REC.preview.b) + '. Options = stop' : '';
-    $('game').classList.toggle('recording', kind === 'rec'); $('game').classList.toggle('sing', kind === 'sing'); $('game').classList.toggle('flat', localStorage.getItem('karaoke.flat') === '1'); gameHud(kind); hudStart(kind);
+    $('game').classList.toggle('recording', kind === 'rec'); $('game').classList.toggle('sing', kind === 'sing'); $('game').classList.toggle('flat', localStorage.getItem('karaoke.flat') === '1'); $('game').classList.toggle('nolyrics', noLyrics(song)); gameHud(kind); hudStart(kind);
     prevPt = null; lastLine = -1; lastTimeTxt = ''; lastNoteTxt = '';
     show('game'); renderJoinQr(); guardKeys(1200); audio.abortTest();   // a silent engine check must never mute/pause a real song
     if (audio.getAttribute('src') !== song.audioUrl) audio.src = song.audioUrl;
     audio.setRate && audio.setRate(REC.active ? REC.active.rate : 1);
     audio.currentTime = REC.active ? REC.active.from : REC.preview ? REC.preview.from : 0;
-    // v13.8.1 fix: listeners go on BEFORE play(). With the song already decoded (the song list preloads it) the engine starts
-    // synchronously inside play() and fires 'playing' at once, so a listener added afterwards never ran: the guide stayed
-    // silent until Guide was toggled off/on. Also set the guide stem before play and apply its level right away.
-    if (audio.mode === 'webaudio' && !audio.ready(song.audioUrl)) {
-      $('hudGuide').textContent = 'Loading song…';
+    // v13.8.1 fix: listeners go on BEFORE play(). With the song already decoded the engine can start
+    // synchronously inside play() and fire 'playing' at once, so a listener added afterwards never ran.
+    audio.guideWait = guideWaits();
+    if (audio.mode === 'webaudio' && !audio.ready(song.audioUrl, audio.guideWait ? song.guideUrl : '')) {
+      $('hudGuide').textContent = 'Loading song\u2026';
       audio.addEventListener('playing', function () { showGuide(); }, { once: true });
     }
-    audio.addEventListener('playing', function () { if (audio.lastStart) wsSend({ type: 'perf', screen: 'songstart', build: BUILD, src: window.tizen ? 'tv' : 'browser', engine: audio.mode, song: song.id, startMs: audio.lastStart.ms, preloaded: audio.lastStart.preloaded, slice: audio.lastSlice || null, sliceOff: audio.sliceWhy || null, mode: G && G.mode, slots: G && G.slots, nJoined: Object.keys(PLAYERS).length }); }, { once: true });
+    audio.addEventListener('playing', function () { if (audio.lastStart) wsSend({ type: 'perf', screen: 'songstart', build: BUILD, src: window.tizen ? 'tv' : 'browser', engine: audio.mode, song: song.id, startMs: audio.lastStart.ms, preloaded: audio.lastStart.preloaded, gateMs: audio.lastStart.gateMs, guideReady: audio.lastStart.guideReady, gateTimeout: audio.lastStart.gateTimeout, slice: audio.lastSlice || null, sliceOff: audio.sliceWhy || null, mode: G && G.mode, slots: G && G.slots, nJoined: Object.keys(PLAYERS).length }); }, { once: true });
     audio.addEventListener('playing', applyGuide, { once: true });
     audio.addEventListener('playing', busyHide, { once: true });
     if (hasGuide()) { if (audio.mode === 'webaudio') audio.setGuide(song.guideUrl); else { guideEl.src = song.guideUrl; guideEl.currentTime = 0; } }
-    var p = audio.play();
-    if (p && p.catch) p.catch(function (e) { $('lyricCur').textContent = 'Audio blocked: ' + e.message; if (BUSY.on) busyError('Couldn\u2019t start \u201c' + song.title + '\u201d', function () { startGame(); }); });
-    applyGuide();
-    showGuide();
+    // v13.18.1: preload during 3-2-1-GO; audio and chart time start together at GO, never earlier.
     wsSend({ type: 'state', state: 'playing', song: song.id, mode: G.mode, players: G.slots.map(function (s) { return { slot: s, name: pname(s), color: pcolor(s) }; }) });
     if (window.KBA_RANK && !(window.KBA_ON && KBA_ON.active)) try { KBA_RANK.pre(song.id, G.kind); } catch (e) {}   // v13.16 "beat the world #1" banner
+    startArmed = { phase: audioIsReady() ? 'countdown' : 'loading', t0: performance.now() };
+    if (startArmed.phase === 'loading') { busyShow('Loading \u201c' + song.title + '\u201d\u2026', 'Back = cancel'); kickDecode(); }
+    else beginCountdown();
     requestAnimationFrame(loop);
   }
   // ---------- v13.11: warm-up + first-open telemetry ----------
@@ -1104,7 +1284,7 @@
   var WARM = { imgs: [], ran: false, tries: 0, lastKey: 0, art: 0 };
   function warmOK() { return screen === 'home' && !REC.ui && !imeLock && performance.now() - WARM.lastKey > 700; }
   function warmImages() {
-    var us = ['img/logo.webp', 'img/stage-blur.jpg']; for (var k = 0; k < 8; k++) us.push('img/av' + k + '.webp');
+    var us = ['img/logo.webp?v=coolest', 'img/stage-blur.jpg']; for (var k = 0; k < 8; k++) us.push('img/av' + k + '.webp');
     us.forEach(function (u, k) { setTimeout(function () { try { var im = new Image(); im.src = u; WARM.imgs.push(im); if (im.decode) im.decode().catch(function () {}); } catch (e) {} }, k * 90); });
   }
   function warmArt() {   // art of the cards around the highlighted one (cards off-screen skip paint, so their images are not decoded until scrolled to)
@@ -1161,12 +1341,12 @@
     clearInterval(BUSY.timer); BUSY.tries = 0;
     BUSY.timer = setInterval(function () {
       if (!BUSY.on || BUSY.err || song !== sg) return clearInterval(BUSY.timer);
-      var now = performance.now(), f = audio.mode === 'webaudio' ? audio.progress([sg.audioUrl]) : -1;
+      var now = performance.now(), f = audio.mode === 'webaudio' ? audio.progress(audio.guideWait && sg.guideUrl ? [sg.audioUrl, sg.guideUrl] : [sg.audioUrl]) : -1;
       if (f >= 0) { busyProgress(f); if (f !== BUSY.lastProg) { BUSY.lastProg = f; BUSY.lastChange = now; } }
       if ((f >= 0 && now - BUSY.lastChange > STALL_MS) || now - BUSY.t0 > STALL_MS * 6) {
         if (BUSY.tries < 2 && f >= 0) {
           BUSY.tries++; BUSY.lastChange = now; BUSY.t0 = now; $('busyHint').textContent = 'Taking long \u2014 trying again\u2026';
-          audio.reset(sg.audioUrl); var p = audio.play(); if (p && p.catch) p.catch(function () {});
+          audio.reset(sg.audioUrl); if (startArmed) kickDecode(); else { var p = audio.play(); if (p && p.catch) p.catch(function () {}); }
         } else {
           audio.reset(sg.audioUrl); audio.pause();
           busyError('Couldn\u2019t load \u201c' + sg.title + '\u201d', function () { startGame(); });
@@ -1180,6 +1360,7 @@
   }
   // ---------- Beat mode glue ----------
   var beat = null, INPUT_LAG = { remote: 30, pad: 10, test: 0 };
+  var startArmed = null;   // v13.18.1: {phase:'loading'|'countdown'} until audio+chart start at GO
   // ---------- Beat sync (Rock Band-style two-part calibration, saved per TV + backed up on the Mac server) ----------
   // tapA = audio+input: press to clicks you HEAR. tapV = video+input: press to flashes you SEE (silent).
   // Picture lead av = tapA - tapV (how much later the sound reaches you than the picture); presses are judged against tapA.
@@ -1244,7 +1425,7 @@
     var prev = AOUT.type; AOUT = { type: type || 'unknown', name: name, src: src, raw: r };
     wsSend({ type: 'perf', screen: 'audioout', build: BUILD, src: window.tizen ? 'tv' : 'browser', out: AOUT.type, from: src, name: name, apis: r.apis, why: why, avMs: avMs(), judgeMs: judgeLagMs('pad'), outLat: outLat() });
     renderSync();
-    if (AOUT.type !== prev && AOUT.type !== 'unknown') toastAny((AOUT.type === 'bluetooth' ? '\ud83d\udd0a Bluetooth audio detected \u2014 synced (' : '\ud83d\udd0a ' + devLabel(AOUT.type) + ' \u2014 synced (') + (prof().tapA != null ? 'tested' : '+' + devExtra() + ' ms') + ')', 4000);
+    if (AOUT.type !== prev && AOUT.type !== 'unknown') toastAny((AOUT.type === 'bluetooth' ? 'Bluetooth audio detected \u2014 synced (' : devLabel(AOUT.type) + ' \u2014 synced (') + (prof().tapA != null ? 'tested' : '+' + devExtra() + ' ms') + ')', 4000);
     return AOUT;
   }
   function watchAudioOut() {
@@ -1353,15 +1534,118 @@
   }
   var lastPadIdx = -1;
   rumble.at = -1e9; rumble.mag = 0;
+  rumble.method = ''; rumble.lastResult = ''; rumble.lastError = ''; rumble.tried = {}; rumble.unsupported = false;
+  // v13.18.5: Tesla's in-car browser typically wraps the DualSense as "Tesla Virtual Gamepad"
+  // and does not expose vibrationActuator / hapticActuators. Try every public Gamepad haptic
+  // path and swallow promise rejections so a missing actuator never throws.
+  var HAPTICS_DEBUG = false;
+  try { HAPTICS_DEBUG = /(?:\?|&|#)hapticsdebug=1\b/.test(location.search + location.hash) || sessionStorage.getItem('karaoke.hapticsdebug') === '1'; if (/(?:\?|&|#)hapticsdebug=1\b/.test(location.search + location.hash)) sessionStorage.setItem('karaoke.hapticsdebug', '1'); } catch (e) { HAPTICS_DEBUG = /hapticsdebug=1/.test(location.search); }
+  function padHapticsCaps(p) {
+    if (!p) return null;
+    var va = p.vibrationActuator, ha = p.hapticActuators, effects = [];
+    try { if (va && va.effects) effects = Array.prototype.slice.call(va.effects); } catch (e) {}
+    return { index: p.index, id: String(p.id || '').slice(0, 90), mapping: p.mapping || '', buttons: p.buttons ? p.buttons.length : 0, axes: p.axes ? p.axes.length : 0, vibrationActuator: !!va, vibrationType: va && va.type ? String(va.type) : '', effects: effects, playEffect: !!(va && typeof va.playEffect === 'function'), hapticActuators: ha ? ha.length : 0, hapticType: ha && ha[0] && ha[0].type ? String(ha[0].type) : '', pulse: !!(ha && ha[0] && typeof ha[0].pulse === 'function') };
+  }
+  function rumbleCandidates() {
+    var list = padList(), out = [], seen = {}, i, p;
+    if (lastPadIdx >= 0) { for (i = 0; i < list.length; i++) if (list[i].index === lastPadIdx) { out.push(list[i]); seen[list[i].index] = 1; break; } }
+    for (i = 0; i < list.length; i++) { p = list[i]; if (!seen[p.index]) { out.push(p); seen[p.index] = 1; } }
+    return out;
+  }
+  function rumbleQuiet(prom, method) {
+    if (!prom || typeof prom.then !== 'function') { rumble.method = method; rumble.lastResult = method + ': ok'; rumble.lastError = ''; rumble.tried[method] = 'ok'; rumble.unsupported = false; if (HAPTICS_DEBUG) hapticsDebugPaint(); return Promise.resolve('ok'); }
+    return prom.then(function (s) {
+      rumble.method = method; rumble.lastResult = method + ': ' + (s == null ? 'ok' : String(s)); rumble.lastError = ''; rumble.tried[method] = 'ok'; rumble.unsupported = false; if (HAPTICS_DEBUG) hapticsDebugPaint();
+    }, function (err) {
+      rumble.lastError = method + ': ' + String((err && (err.message || err.name)) || err); rumble.lastResult = rumble.lastError; rumble.tried[method] = rumble.lastError; if (HAPTICS_DEBUG) hapticsDebugPaint();
+      return Promise.reject(err);
+    });
+  }
+  function rumblePlayOn(p, duration, strong, weak) {
+    var va = p && p.vibrationActuator, ha = p && p.hapticActuators, caps = padHapticsCaps(p);
+    var effects = (caps && caps.effects) || [];
+    var listed = effects.length > 0;
+    var params = { startDelay: 0, duration: duration, strongMagnitude: strong, weakMagnitude: weak, leftTrigger: strong, rightTrigger: weak };
+    function tryEffect(kind) {
+      if (!(va && typeof va.playEffect === 'function')) return Promise.reject(new Error('no playEffect'));
+      if (listed && effects.indexOf(kind) < 0) return Promise.reject(new Error(kind + ' not listed'));
+      try { return rumbleQuiet(va.playEffect(kind, params), kind); } catch (e) { rumble.tried[kind] = String(e && e.message || e); return Promise.reject(e); }
+    }
+    function tryPulse() {
+      if (!(ha && ha[0] && typeof ha[0].pulse === 'function')) return Promise.reject(new Error('no pulse'));
+      try { return rumbleQuiet(ha[0].pulse(Math.max(strong, weak), duration), 'pulse'); } catch (e) { rumble.tried.pulse = String(e && e.message || e); return Promise.reject(e); }
+    }
+    if (rumble.method === 'dual-rumble') return tryEffect('dual-rumble');
+    if (rumble.method === 'trigger-rumble') return tryEffect('trigger-rumble');
+    if (rumble.method === 'pulse') return tryPulse();
+    return tryEffect('dual-rumble').catch(function () { return tryEffect('trigger-rumble'); }).catch(function () { return tryPulse(); }).catch(function () {
+      var any = caps && (caps.playEffect || caps.pulse);
+      rumble.unsupported = !any;
+      rumble.lastResult = rumble.lastError || (any ? 'all haptic methods failed' : 'no haptic actuator');
+      if (HAPTICS_DEBUG) hapticsDebugPaint();
+    });
+  }
   function rumble(lane, r) {
-    var p = lastPadIdx >= 0 ? padList().filter(function (x) { return x.index === lastPadIdx; })[0] : null;
-    var va = p && p.vibrationActuator, g = RUMBLE_GAIN[rumbleLevel()]; if (!va || !va.playEffect || !g) return;
-    window.__rumbles2 = (window.__rumbles2 || 0) + 1;
-    var strong = lane === 0 || lane === 9 ? 0.9 : lane === 3 ? 0.6 : lane >= 4 && lane <= 7 ? 0.5 : 0.2;
-    var nowMs = performance.now(), mag = strong * (r === 'Perfect' ? 1 : r === 'Good' ? 0.5 : 0.8);   // coalesce: chords / dense runs -> one effect per 45 ms (strongest wins)
+    var g = RUMBLE_GAIN[rumbleLevel()]; if (!g) return;
+    var strongLane = lane === 0 || lane === 9 ? 0.9 : lane === 3 ? 0.6 : lane >= 4 && lane <= 7 ? 0.5 : 0.2;
+    var nowMs = performance.now(), mag = strongLane * (r === 'Perfect' ? 1 : r === 'Good' ? 0.5 : 0.8);
     if (nowMs - rumble.at < 45 && mag <= rumble.mag) { window.__rumbleSkipped = (window.__rumbleSkipped || 0) + 1; return; }
     rumble.at = nowMs; rumble.mag = mag;
-    try { va.playEffect('dual-rumble', { startDelay: 0, duration: r === 'Perfect' ? 70 : 40, strongMagnitude: Math.min(1, g * strong * (r === 'Good' ? 0.5 : 1)), weakMagnitude: Math.min(1, g * (r === 'Perfect' ? 0.8 : 0.4)) }); } catch (e) {}
+    var pads = rumbleCandidates();
+    if (!pads.length) { rumble.lastResult = 'no gamepad'; if (HAPTICS_DEBUG) hapticsDebugPaint(); return; }
+    if (rumble.unsupported && !HAPTICS_DEBUG) return;
+    window.__rumbles2 = (window.__rumbles2 || 0) + 1;
+    var duration = r === 'Perfect' ? 70 : 40, strong = Math.min(1, g * strongLane * (r === 'Good' ? 0.5 : 1)), weak = Math.min(1, g * (r === 'Perfect' ? 0.8 : 0.4));
+    function next(i) {
+      if (i >= pads.length) { if (!rumble.method) rumble.unsupported = true; if (HAPTICS_DEBUG) hapticsDebugPaint(); return; }
+      var pr = rumblePlayOn(pads[i], duration, strong, weak);
+      if (pr && typeof pr.then === 'function') pr.then(function () {}, function () { next(i + 1); });
+      else next(i + 1);
+    }
+    next(0);
+  }
+  function rumbleTestPulse() {
+    rumble.method = ''; rumble.unsupported = false; rumble.lastError = ''; rumble.tried = {};
+    var pads = rumbleCandidates();
+    if (!pads.length) { rumble.lastResult = 'no gamepad'; rumble.lastError = 'no gamepad'; if (HAPTICS_DEBUG) hapticsDebugPaint(); return; }
+    function next(i) {
+      if (i >= pads.length) { if (!rumble.method) rumble.unsupported = true; rumble.lastResult = rumble.lastResult || 'all methods failed'; if (HAPTICS_DEBUG) hapticsDebugPaint(); return; }
+      var pr = rumblePlayOn(pads[i], 220, 1, 1);
+      if (pr && typeof pr.then === 'function') pr.then(function () {}, function () { next(i + 1); });
+      else next(i + 1);
+    }
+    next(0);
+  }
+  function hapticsVerdict(caps) {
+    if (!caps.length) return 'No gamepad connected. Press a button on the controller.';
+    var any = caps.some(function (c) { return c.playEffect || c.pulse; });
+    var tesla = caps.some(function (c) { return /Tesla Virtual Gamepad/i.test(c.id); });
+    if (!any) return tesla ? 'This car is not passing rumble through. The controller shows up as Tesla Virtual Gamepad with no vibrationActuator or hapticActuators, so a web page cannot vibrate the DualSense from this browser.' : 'This gamepad exposes no vibrationActuator or hapticActuators, so the browser cannot rumble it.';
+    if (rumble.method) return 'Rumble works via ' + rumble.method + ' (' + rumble.lastResult + ').';
+    if (rumble.lastError) return 'An actuator is present but the test pulse failed: ' + rumble.lastError;
+    return 'An actuator is present. Tap Test pulse to confirm.';
+  }
+  function hapticsDebugPaint() {
+    if (!HAPTICS_DEBUG) return;
+    var el = $('hapticsDebug'); if (!el) return;
+    var caps = padList().map(padHapticsCaps);
+    var lines = caps.map(function (c, i) {
+      return '<div class="hd-pad"><b>Pad ' + c.index + '</b> ' + esc(c.id) + '<br>mapping: ' + esc(c.mapping || '(none)') + ' · buttons ' + c.buttons + ' · axes ' + c.axes + '<br>vibrationActuator: ' + (c.vibrationActuator ? 'yes' : 'no') + (c.vibrationType ? ' · type ' + esc(c.vibrationType) : '') + ' · playEffect: ' + (c.playEffect ? 'yes' : 'no') + '<br>effects: ' + (c.effects && c.effects.length ? esc(c.effects.join(', ')) : '—') + '<br>hapticActuators: ' + c.hapticActuators + (c.hapticType ? ' · type ' + esc(c.hapticType) : '') + ' · pulse: ' + (c.pulse ? 'yes' : 'no') + '</div>';
+    }).join('') || '<div class="hd-pad">No pads in navigator.getGamepads().</div>';
+    var ok = !!rumble.method;
+    var vibrate = typeof navigator.vibrate === 'function' ? 'yes' : 'no';
+    el.querySelector('.hd-body').innerHTML = lines + '<div class="hd-meta">BUILD ' + esc(BUILD) + ' · rumble setting: ' + esc(RUMBLE_NAME[rumbleLevel()]) + ' · last method: ' + esc(rumble.method || '—') + '<br>test result: ' + esc(rumble.lastResult || 'not attempted') + (rumble.lastError ? '<br>error: ' + esc(rumble.lastError) : '') + '<br>navigator.vibrate: ' + vibrate + '</div><div class="hd-verdict' + (ok ? ' ok' : '') + '">' + esc(hapticsVerdict(caps)) + '</div>';
+  }
+  function hapticsDebugInit() {
+    if (!HAPTICS_DEBUG) return;
+    if ($('hapticsDebug')) return;
+    var el = document.createElement('div'); el.id = 'hapticsDebug'; el.className = 'haptics-debug';
+    el.innerHTML = '<h3>HAPTICS DEBUG</h3><div class="hd-body"></div><button type="button" class="hd-test">Test pulse</button>';
+    ($('stage') || document.body).appendChild(el);
+    el.querySelector('.hd-test').addEventListener('click', function (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); rumbleTestPulse(); });
+    hapticsDebugPaint();
+    setInterval(hapticsDebugPaint, 500);
+    setTimeout(rumbleTestPulse, 900);
   }
   function padName() { var p = padList()[0]; if (!p) return ''; var m = /"?([^"(]+)"?\s*\(/.exec(p.id); return (m ? m[1] : p.id).trim().replace('Wireless Controller', '').trim() || 'Controller'; }
   function jamHelp(input) {
@@ -1388,7 +1672,7 @@
       bars.push('<i style="height:' + Math.max(3, Math.round(v * 100)) + '%;background:' + c + '"></i>');
     }
     $('noteBars').innerHTML = bars.join('');
-    $('resMeta').textContent = '\ud83e\udd41 Beat mode · ' + PLAY_NAME['beat-' + br.diff].split(' · ')[1] + ' · ' + Math.round(br.bpm) + ' bpm · best combo ' + br.maxCombo + ' · ' + br.total + ' beats' + timingText(br, learned);
+    $('resMeta').textContent = 'Beat mode · ' + PLAY_NAME['beat-' + br.diff].split(' · ')[1] + ' · ' + Math.round(br.bpm) + ' bpm · best combo ' + br.maxCombo + ' · ' + br.total + ' beats' + timingText(br, learned);
     show('results');
     var pack = kbaPack('beat', [{ slot: 0, name: String(G.beatName || 'Drummer').replace(/^\S+\s/, ''), score: br.score, rhythm: typeof accPct === 'function' ? accPct(br.counts) : null, combo: br.maxCombo, av: avatarFor(1) }]); wsSend({ type: 'state', state: 'results', score: br.score, web: pack, cards: pack.cards });
   }
@@ -1405,6 +1689,7 @@
     if (finished) return; finished = true;
     audio.pause(); stopGuide(); logPlay();
     var r = scorer.finish();
+    if (window.KBA_ON && KBA_ON.active) try { KBA_ON.finished({ score: r.score, combo: r.maxCombo, acc: accPct(r.counts) }); } catch (e) {}
     var br = beat ? beat.result() : null, learned = br ? learnBeatOffset(br) : null;
     if (br) wsSend({ type: 'perf', screen: 'beat', build: BUILD, src: window.tizen ? 'tv' : 'browser', song: song.id, kind: G.kind, diff: br.diff, score: br.score, counts: br.counts, total: br.total, medianErrMs: br.medianErrMs, hits: br.hits, wrong: br.wrong, presses: br.presses, offsetMs: beatOffsetMs(), pads: padList().length });
     if (kit) kit.padOff();
@@ -1422,7 +1707,7 @@
       return '<i style="height:' + Math.max(3, Math.round(n.score * 100)) + '%;background:' + colors[n.rating] + '"></i>';
     }).join('');
     var voiced = scorer.frames.filter(function (x) { return x.f > 0; }).length;
-    $('resMeta').textContent = 'Best combo ' + r.maxCombo + ' · ' + scorer.frames.length + ' pitch frames received from the phone (' + voiced + ' voiced)' + (br ? ' · \ud83e\udd41 Beat ' + br.score + ' (' + br.diff + ', ' + br.counts.Perfect + ' perfect)' + timingText(br, learned) : '');
+    $('resMeta').textContent = 'Best combo ' + r.maxCombo + ' · ' + scorer.frames.length + ' pitch frames received from the phone (' + voiced + ' voiced)' + (br ? ' · Beat ' + br.score + ' (' + br.diff + ', ' + br.counts.Perfect + ' perfect)' + timingText(br, learned) : '');
     show('results');
     var sl = (G.slots && G.slots[0]) || 1, pack = kbaPack('sing', [{ slot: sl, name: pname(sl), color: slotColor(sl), av: avatarFor(sl), score: r.score, pitch: accPct(r.counts), combo: r.maxCombo }]); wsSend({ type: 'state', state: 'results', score: r.score, web: pack, cards: pack.cards });
   }
@@ -1488,7 +1773,7 @@
   function rsKey(k) {   // results screen keys: ◀▶ buttons, OK = press (or skip the winner reveal)
     if (RS.phase === 'win' && (k === 13 || k === 37 || k === 39)) { rsTable(); return true; }
     if (k === 37 || k === 39) { rsFocus(RS.idx + (k === 39 ? 1 : -1)); return true; }
-    if (k === 13) { rsAction(RS.btns[RS.idx][0]); return true; }
+    if (k === 13) { var rsEl = $('rsBtns') && $('rsBtns').querySelector('.rs-btn.focused'); rsAction((rsEl && rsEl.getAttribute('data-a')) || (RS.btns[RS.idx] && RS.btns[RS.idx][0])); return true; }
     return false;
   }
   function rsHead(title, sub) { $('rsTitle').textContent = title; $('mrSub').textContent = sub; }
@@ -1561,7 +1846,7 @@
     var pack = kbaPack('sing', rows.map(function (x) { return { slot: x.slot, name: pname(x.slot), color: slotColor(x.slot), av: avatarFor(x.slot), score: x.score, pitch: accPct(x.counts), combo: x.combo, late: !!x.late }; }));
     wsSend({ type: 'state', state: 'results', score: rows[0].score, scores: scores, winner: battle && !tie ? rows[0].slot : 0, winnerName: battle && !tie ? pname(rows[0].slot) : '', web: pack, cards: pack.cards });
   }
-  function goHome() { if (REC.active) return recEnd(); if (REC.preview) return previewEnd(); if (beat) { beat.destroy(); beat = null; } if (audio.release) audio.release(); paused = false; $('game').classList.remove('paused'); if (screen === 'game' && !finished) logPlay(); audio.pause(); stopGuide(); show('home'); wsSend({ type: 'state', state: 'home' }); }
+  function goHome() { homeEnterBlock = performance.now() + 800; startArmed = null; clearCountdown(); if (REC.active) return recEnd(); if (REC.preview) return previewEnd(); if (beat) { try { beat.destroy(); } catch (e) {} beat = null; } try { if (audio.release) audio.release(); audio.pause(); stopGuide(); } catch (e) {} paused = false; $('game').classList.remove('paused'); try { if (screen === 'game' && !finished) logPlay(); } catch (e) {} try { audio.pause(); stopGuide(); } catch (e) {} show('home'); wsSend({ type: 'state', state: 'home' }); }
   audio.addEventListener('ended', function () { if (screen === 'game') finish(); else if (screen === 'calib') endCalibration(); });
 
   // ---------- latency calibration: TV beeps -> phone mic -> measured speaker+air delay ----------
@@ -1619,29 +1904,49 @@
   var lastLine = -1, lastCount = '';
   function loop() {
     if (screen !== 'game' || finished || paused) return;
-    if (BUSY.on && !BUSY.err) { setTimeout(loop, 150); return; }   // v13.11.1: while the song is still loading, don't draw the (empty) game at 30-60 fps - that starved the sliced decode on the TV (first start 19.9 s)
+    // v13.18.1: still tick during the Loading hold so we can notice when decode finishes and run the countdown
+    if (BUSY.on && !BUSY.err && !(startArmed && startArmed.phase === 'loading')) { setTimeout(loop, 150); return; }
     var w0 = performance.now();
-    loopBody();
+    try { loopBody(); } catch (e) { if (window.console && console.warn) console.warn('loopBody', e); }
     window.KaraokePerfWork(performance.now() - w0);
     if (screen === 'game' && !finished && !paused) requestAnimationFrame(loop);
   }
   function loopBody() {
+    // v13.18.1 preload + 3-2-1-GO: keep the clock at 0 and draw the highway until GO, then start audio+chart together.
+    if (startArmed) {
+      if (startArmed.phase === 'loading') {
+        if (audioIsReady()) beginCountdown();
+        else kickDecode();
+        if (beat) try { beat.draw(0, 0); } catch (e) {}
+        hudTick(0);
+        return;
+      }
+      if (startArmed.phase === 'countdown') {
+        var elapsed = (performance.now() - startArmed.t0) / 1000;
+        var cd0 = startCountLabel(elapsed);
+        if (cd0 !== lastCount) { lastCount = cd0; var c0 = $('countdown'); c0.textContent = cd0; c0.classList.remove('tick'); void c0.offsetWidth; if (cd0) c0.classList.add('tick'); }
+        if (beat) try { beat.draw(0, 0); } catch (e) {}
+        hudTick(0);
+        if (elapsed >= 2.10) fireGo();
+        return;
+      }
+    }
     var t = clock();
     var dur = song.duration;
     if (!song.scorable) $('hudPhone').textContent = 'Sing-along mode — this song has no reference melody yet';
-    if (soloBeat() && !G.hudSet) { G.hudSet = true; var hp = $('hudPhone'); hp.className = 'hud-sub ok'; hp.textContent = (G.kind === 'jam' ? '\ud83c\udfb6 Jam' : '\ud83e\udd41 Beat mode') + ' \u00b7 ' + G.beatName; }
+    if (soloBeat() && !G.hudSet) { G.hudSet = true; var hp = $('hudPhone'); hp.className = 'hud-sub ok'; hp.textContent = (G.kind === 'jam' ? 'Jam' : 'Beat mode') + ' \u00b7 ' + G.beatName; }
     progressBar.style.transform = 'scaleX(' + Math.min(1, Math.max(0, t / dur)).toFixed(4) + ')';
     syncGuide();
     var tt = fmt(t); if (tt !== lastTimeTxt) { lastTimeTxt = tt; $('tNow').textContent = tt; }
     hudTick(t);
 
-    // count-in (audio has 4 clicks before the first note)
-    var ci = Math.min(song.leadIn, 2.4), toGo = song.leadIn - t;
-    var cd = REC.active || REC.preview ? recCount(t) : toGo > 0 && toGo <= ci ? (toGo > ci * 0.75 ? '3' : toGo > ci * 0.5 ? '2' : toGo > ci * 0.25 ? '1' : 'Sing!') : '';
+    // count-in (audio has 4 clicks before the first note). Beat mode uses the pre-start 3-2-1-GO instead of this mid-song "Sing!" banner.
+    var ci = Math.min(song.leadIn || 0, 2.4), toGo = (song.leadIn || 0) - t;
+    var inSongCount = !(G && (G.kind === 'beat' || G.kind === 'jam' || G.kind === 'rec'));
+    var cd = REC.active || REC.preview ? recCount(t) : (inSongCount && toGo > 0 && toGo <= ci) ? (toGo > ci * 0.75 ? '3' : toGo > ci * 0.5 ? '2' : toGo > ci * 0.25 ? '1' : 'Sing!') : '';
     if (REC.active && t >= REC.active.b + 0.25) return recEnd();
     if (REC.preview && t >= REC.preview.b + 1.0) return previewEnd();
     if (cd !== lastCount) { lastCount = cd; var c = $('countdown'); c.textContent = cd; c.classList.remove('tick'); void c.offsetWidth; if (cd) c.classList.add('tick'); }
-
     // scoring — notes finalise once their timing window has passed
     // Finalise in 'heard' time, after the slowest phone frame for the note can have arrived.
     if (!soloBeat()) G.slots.forEach(function (sl) {
@@ -1659,7 +1964,7 @@
     });
 
     var heard = t - outLat() / 1000; // lane shows the timeline the singer hears, same as the phone frames
-    if (DEV.lyrics && !(G.kind === 'jam')) renderLyrics(seenT(t));   // lyric wipe follows what you HEAR (TV audio output delay), same clock as the lane; Beat shows a lyric strip too
+    if (DEV.lyrics && !(G.kind === 'jam') && !noLyrics(song)) renderLyrics(seenT(t));   // lyric wipe follows what you HEAR; empty/instrumental songs skip the panel
     if (!soloBeat()) { lane.draw(heard, DEV); updateNoteName(heard); }
     if (beat) { beat.draw(beatSeenT(t), t - judgeLagMs('remote') / 1000); soloTag(t); }   // gems cross the line when you HEAR the hit (v13.6: untested devices get BEAT_AV_DEFAULT; before, only the picture lead was missing)
     if (performance.now() - lastClockSent > 250) {
@@ -1713,7 +2018,7 @@
     if (el.scrollWidth > LYRIC_W) { el.style.textOverflow = 'ellipsis'; el.style.overflow = 'hidden'; }
   }
   // ---------- lyrics: classic karaoke (full phrase + next-line preview + smooth word-timed wipe) ----------
-  function lineEndOf(l) { var w = l.words; return l.end != null ? l.end : (w.length ? w[w.length - 1].t + w[w.length - 1].d : l.t); }
+  function lineEndOf(l) { if (!l) return 0; var w = l.words; return l.end != null ? l.end : (w && w.length ? w[w.length - 1].t + w[w.length - 1].d : (l.t || 0)); }
   function wordsText(ws) { return ws.map(sylText).join('').trim(); }
   // Merge short LRC lines into fuller phrases (natural gap <= 1 s, <= 52 chars, <= 9 s). Done once per song.
   function prepLines(sg) {
@@ -1735,6 +2040,7 @@
   }
   function lineAt(t) {
     var L = song.lines, idx = -1, h = t;   // t = display time (seenT)
+    if (!L || !L.length) return -1;
     for (var i = 0; i < L.length; i++) if (h >= (L[i].show != null ? L[i].show : L[i].t - 1.2)) idx = i;
     return idx;
   }
@@ -1804,7 +2110,9 @@
     if (l) fitLyric(el, base, min, false); else el.style.fontSize = base + 'px';
   }
   function renderDuetLyrics(t) {
-    var L = song.lines, h = t, i = duetIndex(h), ln = L[i];
+    var L = song.lines, h = t;
+    if (!L || !L.length) return;
+    var i = duetIndex(h), ln = L[i]; if (!ln) return;
     var before = i === 0 && L[0].t - h > 3;
     var gap = before || (h > lineEndOf(ln) + 1.5 && (!L[i + 1] || L[i + 1].t - h > 3));
     var key = (gap ? 'dgap' : 'd') + i + (before ? 'b' : '');
@@ -1825,9 +2133,12 @@
     for (var r = 0; r < wipe.rows.length; r++) setWipe(r, wipeX(wipe.rows[r], h));
   }
   function renderLyrics(t) {
+    if (noLyrics(song)) return;
     if (G && G.kind === 'duet') return renderDuetLyrics(t);
-    var i = Math.max(0, lineAt(t)), L = song.lines;
-    var ln = L[i], lineEnd = lineEndOf(ln), h = t;   // t = display time (seenT); was double-subtracting the latency in v13.2
+    var L = song.lines; if (!L || !L.length) return;
+    var i = Math.max(0, lineAt(t));
+    var ln = L[i]; if (!ln) return;
+    var lineEnd = lineEndOf(ln), h = t;   // t = display time (seenT); was double-subtracting the latency in v13.2
     var gap = (h > lineEnd + 1.5 && (!L[i + 1] || L[i + 1].t - h > 3)) || (i === 0 && L[0].t - h > 3);
     var key = gap ? 'gap' + i : i;
     if (key !== lastLine) {
@@ -1862,9 +2173,9 @@
     var d = lane.dot, txt;
     if (d && t - d.t < 0.35) {
       var n = Math.round(S.hzToMidi(d.hz));
-      txt = '🎤 ' + NAMES[(n % 12 + 12) % 12] + (Math.floor(n / 12) - 1) + ' · ' + Math.round(d.hz) + ' Hz' +
+      txt = NAMES[(n % 12 + 12) % 12] + (Math.floor(n / 12) - 1) + ' · ' + Math.round(d.hz) + ' Hz' +
         (d.note && d.c > 35 ? (d.m < d.note.midi ? '  ▲ a little higher' : '  ▼ a little lower') : '');
-    } else txt = phone.mic === 'live' ? '🎤 listening…' : '';
+    } else txt = micLive() ? 'listening…' : '';
     if (txt !== lastNoteTxt) { lastNoteTxt = txt; $('noteName').textContent = txt; }
   }
   function noteAt(tt) {
@@ -1903,10 +2214,15 @@
     else if (act === 'sync') startSync();
     else if (act === 'search') searchOpen();
     else if (act === 'play') { cyclePlay(); announcePlay(); }
+    else if (act === 'mic' && window.KTVMic) KTVMic.toggle(true);
   }
   var paused = false, pmIdx = 0;
-  function pmItems() { return $('pauseMenu').querySelectorAll('.pm-item'); }
+  function pmItems() {
+    var a = $('pauseMenu').querySelectorAll('.pm-item');
+    return PHONE ? Array.prototype.filter.call(a, function (el) { return el.offsetParent !== null; }) : a;   // phones hide the TV-only rows (Join QR, Rumble, FPS)
+  }
   function pmFocus(i) { var it = pmItems(); pmIdx = (i + it.length) % it.length; for (var q = 0; q < it.length; q++) it[q].classList.toggle('focused', q === pmIdx); }
+  function pmFocusedAct() { var el = $('pauseMenu').querySelector('.pm-item.focused'); return el ? el.getAttribute('data-act') : (pmItems()[pmIdx] && pmItems()[pmIdx].getAttribute('data-act')); }
   function pauseGame() {
     if (screen !== 'game' || finished || paused) return;
     foBegin('pause'); paused = true; audio.pause(); stopGuide(); $('game').classList.add('paused'); pmFocus(0); showGuide(); guardKeys(450);
@@ -1933,6 +2249,8 @@
       else { var ord = ['speaker', 'bluetooth', 'hdmi'], nx = ord[(ord.indexOf(AOUT.type) + 1) % ord.length]; localStorage.setItem('karaoke.audioOut', nx); detectAudioOut('manual'); toastAny('Audio output: ' + devLabel(nx) + ' (+' + devExtra() + ' ms)', 2500); }
     }
     else if (act === 'voice' && window.toggleVoiceMaster) toggleVoiceMaster();
+    else if (act === 'mic' && window.KTVMic) KTVMic.toggle(true);
+    else if (act === 'hp' && window.KTVMic) KTVMic.toggleHp();
   }
 
   // ---------- remote / keyboard ----------
@@ -1940,10 +2258,28 @@
   // Samsung remotes auto-repeat a held OK: the press that starts a song must not also pause it (v11 bug).
   var keyGuardUntil = 0;
   function guardKeys(ms) { keyGuardUntil = performance.now() + ms; }
+  // v13.18.4: one menu arrow per physical press. Tesla's in-car browser (and some DualSense /
+  // virtual-gamepad mappings) fire the same direction twice: D-pad buttons 12-15 AND left-stick
+  // axes, sometimes plus a synthesized Arrow keydown. That double step skipped the Beat tab.
+  var menuNavAt = 0, menuActAt = 0;
   var ARROW_LANE = { 38: 3, 39: 1, 37: 2, 40: 0 };   // remote: ▲ = △ crash, ▶ = ○ snare, ◀ = □ hi-hat, ▼ = ✕ kick (same spots as the face buttons)
   function onKey(e) {
     var k = e.keyCode; WARM.lastKey = performance.now(); PV.armed = true; if (audio.touch) audio.touch();
+    if (!e.repeat && (k === 37 || k === 38 || k === 39 || k === 40) && (screen === 'home' || screen === 'results' || (screen === 'game' && paused))) {
+      var navNow = performance.now();
+      if (navNow - menuNavAt < 110) { if (e.preventDefault) e.preventDefault(); return; }
+      menuNavAt = navNow;
+    }
+    // v13.18.5: one menu confirm per physical press. Tesla's browser can fire Gamepad X and a
+    // synthesized Enter (and sometimes a click on the natively focused Restart button) together,
+    // so Quit to songs was followed by a second Enter that restarted the song from the list.
+    if (!e.repeat && k === 13 && (screen === 'home' || screen === 'results' || (screen === 'game' && paused))) {
+      var actNow = performance.now();
+      if (actNow - menuActAt < 280) { if (e.preventDefault) e.preventDefault(); return; }
+      menuActAt = actNow;
+    }
     if (k === 13 && !e.repeat) pressFx();
+    if (window.KaraokeKeys && KaraokeKeys.key(e)) return;   // Controls panel (tv/keys.js): runs after the menu debounce above so one physical press moves it once; real keyboard keys are handled there before they reach here
     if (window.KTVQueue && KTVQueue.key(e)) return;   // v13.12: phone song queue (YELLOW / Q opens it; any key cancels the up-next countdown)
     if (BUSY.on && (screen === 'game' || screen === 'home')) {   // loading: ignore everything but Back (cancel) / OK on the retry prompt
       if (e.preventDefault) e.preventDefault();
@@ -1956,24 +2292,25 @@
     if (screen === 'home' && (imeLock || document.activeElement === $('searchInput')) && searchKey(e)) return;   // v13.6: typing into the search field (v13.9.3: also while the overlay is up but the TV keyboard has dropped focus)
     if (screen === 'sync') { if (e.preventDefault) e.preventDefault(); if (!e.repeat) syncKey(k, e.src || 'remote', e.ageMs || 0); return; }
     var PLAYPAUSE = k === 10252 || k === 415 || k === 19 || k === 32;
-    if (screen === 'game' && !finished && !paused && beat && ARROW_LANE[k] != null) { if (e.preventDefault) e.preventDefault(); if (!e.repeat) beatPress(ARROW_LANE[k], e.src || 'remote', e.ageMs || 0); return; }
+    if (screen === 'game' && !finished && !paused && beat && ARROW_LANE[k] != null) { if (e.preventDefault) e.preventDefault(); if (awaitingGo()) return; if (!e.repeat) beatPress(ARROW_LANE[k], e.src || 'remote', e.ageMs || 0); return; }
     if (screen === 'game' && !finished) {
       if ((k === 13 || PLAYPAUSE || k === 10009 || k === 8 || k === 27) && (e.repeat || performance.now() < keyGuardUntil)) { e.preventDefault(); return; }
       if (paused) {
         if (k === 38 || k === 40) { pmFocus(pmIdx + (k === 40 ? 1 : -1)); return; }
         if ((k === 37 || k === 39) && pmItems()[pmIdx].getAttribute('data-act') === 'sync') { nudgeSync(k === 39 ? 10 : -10); return; }
-        if (k === 13) { pmAction(pmItems()[pmIdx].getAttribute('data-act')); return; }
+        if (k === 13) { pmAction(pmFocusedAct()); return; }
         if (k === 10009 || k === 8 || k === 27 || PLAYPAUSE) { e.preventDefault(); resumeGame(); return; }
       } else if (k === 13 || k === 10009 || k === 8 || k === 27 || PLAYPAUSE) { e.preventDefault(); pauseGame(); return; }
     }
     if ((k === 404 || k === 191) && screen === 'home' && !REC.ui) { if (e.preventDefault) e.preventDefault(); searchOpen(); return; }   // v13.11: GREEN (or '/') = search, on purpose
+    if (screen === 'home' && blKey(k)) { if (e.preventDefault) e.preventDefault(); return; }   // Beat list tabs (Beats / All songs)
     if (screen === 'home' && mtKey(k)) { if (e.preventDefault) e.preventDefault(); return; }   // v13.13: focus is on the play-style tabs
     if ((k === 38 || k === 40) && screen === 'home') {
       if (catKey(k)) return;
       var vl = visList, n = vl ? vl.length : songs.length, pos = vl ? Math.max(0, vl.indexOf(selected)) : selected, to = function (q) { return vl ? vl[Math.max(0, Math.min(n - 1, q))] : Math.max(0, Math.min(n - 1, q)); };
       if (k === 40 && (pos >= n - 1 || !n) && !focusCal) focusRow(rowIdx < 0 ? 0 : rowIdx);
       else if (k === 38 && focusCal) { if (!n) return; $('homeRow').querySelector('.focused') && $('homeRow').querySelector('.focused').classList.remove('focused'); selectSong(to(n - 1)); }
-      else if (k === 38 && !focusCal && pos <= 0) { mtFocusSet(true); }   // v13.13: ▲ at the first song focuses the play-style tabs (never search: GREEN / R3 / '/' or the Search button in the bottom row)
+      else if (k === 38 && !focusCal && pos <= 0) { if (playKind() === 'beat') blFocusSet(true); else mtFocusSet(true); }   // v13.13: ▲ at the first song focuses play style (or the Beat list tabs when Beat is on)
       else if (!focusCal) selectSong(to(k === 40 ? pos + 1 : pos - 1));
       return;
     }
@@ -1997,8 +2334,9 @@
       catFocusSet(false);
       if (screen === 'home' && playKind() === 'rec') { recOpen(); return; }
       if (screen === 'home') {
-        if (song.scorable && playKind() !== 'beat' && !(phone.connected && phone.mic === 'live') && !armedNoPhone) {
-          armedNoPhone = true; toast('Phone mic isn’t live yet — scan the QR and tap “Start mic”. Press OK again to sing without scoring.');
+        if (song.scorable && playKind() !== 'beat' && !micLive() && !armedNoPhone) {
+          armedNoPhone = true;
+          toast(PHONE ? 'Mic is off — tap “Enable mic” to be scored. Tap Play again to sing without a score.' : 'Phone mic isn’t live yet — scan the QR and tap “Start mic”. Press OK again to sing without scoring.');
           return;
         }
         armedNoPhone = false; toast(''); startGame();
@@ -2011,6 +2349,8 @@
     }
   }
   document.addEventListener('keydown', onKey);
+  // the page is going away / into the back-forward cache: pause the song instead of leaving audio running behind it
+  window.addEventListener('pagehide', function () { try { if (screen === 'game' && !finished && !paused) pauseGame(); else if (screen !== 'game') { audio.pause(); stopGuide(); } } catch (e) {} });
 
   // ---------- game controllers (Gamepad API: PS5 DualSense / any standard pad, paired to the TV over Bluetooth) ----------
   // Menus: D-pad or left stick = arrows, ✕ = OK, ○ = Back, Options = pause, △ (home) = Play style.
@@ -2019,22 +2359,22 @@
   var PAD_KEY = { 12: 38, 13: 40, 14: 37, 15: 39, 0: 13, 1: 10009, 9: 10252, 16: 10252 };
   // Beat mode: face = kit, D-pad = bass, L1/L2 = held pad, R1/R2 = accent (KaraokeBeat.padLane)
   function padList() { var g = []; try { g = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) {} var out = []; for (var i = 0; g && i < g.length; i++) if (g[i] && g[i].connected !== false) out.push(g[i]); return out; }
-  function padInfo() { return { api: !!navigator.getGamepads, pads: padList().map(function (p) { return { index: p.index, id: String(p.id).slice(0, 90), mapping: p.mapping, buttons: p.buttons.length, axes: p.axes.length }; }), events: padEvents.slice(-10), presses: padPresses }; }
+  function padInfo() { return { api: !!navigator.getGamepads, pads: padList().map(function (p) { var c = padHapticsCaps(p); return { index: p.index, id: String(p.id).slice(0, 90), mapping: p.mapping, buttons: p.buttons.length, axes: p.axes.length, haptics: c }; }), events: padEvents.slice(-10), presses: padPresses, rumble: { level: rumbleLevel(), method: rumble.method, result: rumble.lastResult, unsupported: rumble.unsupported } }; }
   function padEvent(o) { o.at = new Date().toISOString().slice(11, 19); padEvents.push(o); if (padEvents.length > 30) padEvents.shift(); wsSend({ type: 'perf', screen: 'gamepad', build: BUILD, src: window.tizen ? 'tv' : 'browser', ev: o, info: padInfo() }); }
   function fakeKey(k, src, age) { return { keyCode: k, repeat: false, src: src, ageMs: age, preventDefault: function () {} }; }
   function padButton(i, p, now) {
     padPresses++;
-    if (padPresses <= 25) padEvent({ type: 'press', button: i, pad: p.index, mapping: p.mapping });
+    if (padPresses <= 25 && p.index >= 0) padEvent({ type: 'press', button: i, pad: p.index, mapping: p.mapping });   // index -1 = a keyboard / touch stand-in (tv/keys.js, tv/touch.js): not pad telemetry
     var age = Math.max(0, Math.min(50, now - (p.timestamp || now)));
-    lastPadIdx = p.index;
+    if (p.index >= 0) lastPadIdx = p.index;
     if (screen === 'sync') { syncKey(i === 1 ? 10009 : 13, 'pad', age); return; }   // any button taps; ○ = back
     if (i === 8) { cycleRumble(); return; }                         // Create button: rumble Normal / Strong / Off
-    if (screen === 'game' && !finished && !paused && beat && KaraokeBeat.padLane(i) >= 0) { beatPress(KaraokeBeat.padLane(i), 'pad', age); return; }
+    if (screen === 'game' && !finished && !paused && beat && KaraokeBeat.padLane(i) >= 0) { if (awaitingGo()) return; beatPress(KaraokeBeat.padLane(i), 'pad', age); return; }
     if (REC.ui) { if (i === 0) onKey(fakeKey(13, 'pad', 0)); else if (i === 1) onKey(fakeKey(10009, 'pad', 0)); else if (PAD_KEY[i] != null && i >= 12) onKey(fakeKey(PAD_KEY[i], 'pad', 0)); return; }
     if ((i === 4 || i === 5) && screen === 'home') { setCat(catIdx + (i === 5 ? 1 : -1)); catFocusSet(true); return; }   // v13.9: L1 / R1 = category
     if (i === 2 && screen === 'home') { toggleFav(); return; }                // v13.9: □ = favorite (saved on the Mac)
     if (i === 11 && screen === 'home') { searchOpen(); return; }              // R3 = search (▲ at the top of the list too)
-    if (i === 3 && screen === 'home') { cycleDiff(); return; }                // v13.9: △ = difficulty (Easy/Normal/Hard/My map)
+    if (i === 3 && screen === 'home') { cycleDiff(); return; }                // v13.9: △ = difficulty (Easy/Normal/Hard/Pro map)
     if ((i === 6 || i === 7) && screen === 'home') { cyclePlayKind(i === 7 ? 1 : -1); announcePlay(); return; }   // L2 left, R2 right: Beat → Duet → Jam → Sing
     if (PAD_KEY[i] != null) onKey(fakeKey(PAD_KEY[i], 'pad', age));
   }
@@ -2050,6 +2390,7 @@
       }
       var x = p.axes[0] || 0, y = p.axes[1] || 0;
       var dir = Math.abs(x) > Math.abs(y) ? (x > 0.6 ? 39 : x < -0.6 ? 37 : 0) : (y > 0.6 ? 40 : y < -0.6 ? 38 : 0);
+      if (st.b[12] || st.b[13] || st.b[14] || st.b[15]) dir = 0;   // v13.18.4: D-pad already stepped; don't also fire the stick/axis
       if (!dir) { st.ax = 0; st.rep = false; }
       else if (dir !== st.ax || now - st.axAt > (st.rep ? 150 : 420)) {
         st.rep = dir === st.ax; st.ax = dir; st.axAt = now;
@@ -2061,7 +2402,7 @@
   function startPads() { if (!padLoopOn && padList().length) { padLoopOn = true; requestAnimationFrame(pollPads); } }
   window.addEventListener('gamepadconnected', function (e) {
     var p = e.gamepad; padEvent({ type: 'connected', id: String(p.id).slice(0, 90), mapping: p.mapping, buttons: p.buttons.length });
-    if (screen === 'home') toast('\ud83c\udfae Controller connected — D-pad/stick to move, \u2715 = OK, \u25cb = Back, L2/R2 = mode, L1/R1 = category, \u25b3 = difficulty, \u25a1 = favorite', 6000);
+    if (screen === 'home') toast('Controller connected — D-pad/stick to move, \u2715 = OK, \u25cb = Back, L2/R2 = mode, L1/R1 = category, \u25b3 = difficulty, \u25a1 = favorite', 6000);
     startPads();
   });
   window.addEventListener('gamepaddisconnected', function (e) { padEvent({ type: 'disconnected', id: String(e.gamepad.id).slice(0, 90) }); if (screen === 'game' && beat && !paused && !finished) pauseGame(); });
@@ -2083,10 +2424,64 @@
       return screen === 'game' || BUSY.on;
     }
   };
+  window.KaraokeTVOnline = {
+    pick: function (id) { for (var i = 0; i < songs.length; i++) if (songs[i] && songs[i].id === id) { if (screen !== 'home') goHome(); selectSong(i); pvStop(); if (audio.mode === 'webaudio' && audio.preload) audio.preload(song.audioUrl, ''); return true; } return false; },
+    ready: function () { return !!song && (audio.mode !== 'webaudio' || !audio.ready || audio.ready(song.audioUrl)); },
+    start: function () { startGame(); },
+    live: function () { return screen === 'game' && scorer ? { score: scorer.liveScore(), combo: scorer.combo || 0, t: +clock().toFixed(2) } : null; },
+    screen: function () { return screen; }, song: function () { return song && song.id; }, players: function () { return PLAYERS; },
+    home: function () { if (screen !== 'home') goHome(); }
+  };
+  // Keyboard / touch bridge for tv/keys.js and tv/touch.js (omnepath): existing handlers only, nothing new behind them.
+  window.KaraokeTVInput = {
+    screen: function () { return screen; },
+    playing: function () { return screen === 'game' && !finished && !paused && !!beat; },   // a beat highway is taking hits right now
+    full: function () { return !!beat && beat.input === 'pad'; },                            // the 10-lane layout is on screen
+    typing: function () { return window.KaraokeTVHost.typing(); }, busy: function () { return window.KaraokeTVHost.busy(); },
+    press: function (lane) { if (awaitingGo()) return null; return beatPress(lane, 'key', 0); },   // 3-2-1-GO: no hits before the song starts (same guard as the pad / arrow paths)
+    release: function (lane) { beatRelease(lane, 'key', 0); },
+    button: function (i) { padButton(i, { index: -1, mapping: 'keyboard', timestamp: performance.now() }, performance.now()); },   // same action as that controller button
+    key: function (k) { onKey(fakeKey(k, 'key', 0)); }
+  };
+  // ---------- v13.18.7: phone mic (phone play only) ----------
+  // tv/mic.js (loaded only when PHONE) owns getUserMedia + the YIN pitch pipeline, in this same page and on this same AudioContext.
+  // Its frames go through onPitch() exactly like a room phone's frames (same scorer, combo, accuracy, lane trace); the only difference is
+  // the latency term (no network leg). Desktop, TV and the multi-phone room flow never load it and are untouched.
+  var LM = { live: false, hp: false };
+  function micLive() { return (phone.connected && phone.mic === 'live') || LM.live; }
+  function remoteMicLive() { return Object.keys(PLAYERS).some(function (k) { return PLAYERS[k].mic === 'live'; }); }
+  function onLocalPitch(f, c, latMs) {
+    if (!LM.live || screen !== 'game' || !G || finished || paused || audio.paused || G.kind !== 'sing') return false;
+    if (remoteMicLive()) return false;   // room phones are singing: they own the scoring
+    onPitch({ f: f, c: c, p: G.slots[0], lat: latMs, local: true });
+    return true;
+  }
+  function applyMicMix() {   // speaker mode: duck the backing track and mute the guide vocal so the mic cannot score them; headphones: untouched
+    var duck = LM.live && !LM.hp;
+    GUIDE_OVR = duck && guideLevelRaw() !== 'off' ? 'off' : '';
+    var g = duck ? 0.5 : 1;
+    try {
+      if (audio.mode === 'webaudio' && audio.master && audio.ctx) { var tt = audio.ctx.currentTime; audio.master.gain.cancelScheduledValues(tt); audio.master.gain.setTargetAtTime(g, tt, 0.05); }
+      else audio.volume = g;
+    } catch (e) {}
+    applyGuide(); showGuide();
+  }
+  if (PHONE) {
+    window.KTVMicHost = {
+      audio: audio,
+      pitch: onLocalPitch,
+      mix: function () { return { master: audio.master ? +audio.master.gain.value.toFixed(3) : null, volume: audio.volume, guide: guideLevel(), guideSaved: guideLevelRaw() }; },
+      remoteLive: remoteMicLive, roomPhone: function () { return !!phone.connected; },
+      setLive: function (on, hp) { LM.live = !!on; LM.hp = !!hp; applyMicMix(); },
+      gameInfo: function () { var n = screen === 'game' && song && !finished ? noteAt(clock() - outLat() / 1000) : null; return { screen: screen, paused: paused, finished: finished, kind: G ? G.kind : '', scorable: !!(song && song.scorable), ref: n ? n.midi : null, playing: screen === 'game' && !!G && !paused && !audio.paused && !finished }; },
+      toast: function (m, ms) { toastAny(m, ms); }, homeToast: function (m, ms) { toast(m, ms); }, ptr: function () { return screen; }
+    };
+    ['shared/yin.js?v=13.18.7-mic', 'mic.js?v=13.18.8-ic'].forEach(function (u) { var ms = document.createElement('script'); ms.src = u; ms.async = false; document.head.appendChild(ms); });   // in order: pitch detector, then the mic
+  }
   window.KaraokeTVDebug = { quit: function () { goHome(); }, finish: function () { finish(); },
     // TEST-ONLY layout preview for headless screenshots: renders caller-supplied rows (labelled test data). Never called by the app itself.
     resultsPreview: function (kind, d) { if (kind === 'solo') rsShowSolo(d); else { $('results').classList.toggle('multi', true); rsShowMulti(d.rows, d.sub, d.winner); } show('results'); if (kind === 'table') rsTable(); },
-    results: function () { return { phase: RS.phase, btn: RS.btns[RS.idx] && RS.btns[RS.idx][0], rows: $('mrRows').children.length }; }, guideGain: function () { return audio.guide ? +audio.guide.gain.value.toFixed(3) : null; }, toast: function (m, ms) { toast(m, ms); }, paused: function () { return paused; }, mode: function (m) { if (m) localStorage.setItem('karaoke.mode', m); renderHomePlayers(); return mode(); }, round: function () { return G && { mode: G.mode, slots: G.slots, scores: G.slots.map(function (s) { return G.scorers[s].liveScore(); }), notes: G.slots.map(function (s) { return G.idx[s].length; }) }; }, jitter: function (reset) { var r = { n: JS.n, avg: JS.n ? +(JS.sum / JS.n).toFixed(1) : 0, max: Math.round(JS.max), over50: JS.over50, on: dejitterOn, P: Object.keys(DJ).map(function (k) { return [+k, +(DJ[k].P || 0).toFixed(3)]; }) }; if (reset) JS = { n: 0, sum: 0, max: 0, over50: 0 }; return r; }, home: function () { return { certOk: certOk, caVisible: $('caBox').style.display !== 'none', players: $('playersHome').textContent, mode: $('modeHome').textContent }; }, guide: function (lv) { if (lv) setGuide(lv); if (audio.mode === 'webaudio') return { level: guideLevel(), vol: audio.guide.gain.value > 0.001 || audio.guide.gain.value === 0 ? GUIDE[guideLevel()] * (screen === 'game' && !finished ? 1 : 0) : 0, playing: audio.guideLocked() && GUIDE[guideLevel()] > 0, drift: 0, median: 0, rate: 1, src: audio.guideUrl, engine: 'webaudio', locked: audio.guideLocked() }; return { level: guideLevel(), vol: guideEl.volume, playing: !guideEl.paused, drift: guideEl.currentTime - audio.currentTime, median: guideMedian, rate: guideEl.playbackRate, src: guideEl.getAttribute('src'), engine: 'element' }; }, voice: function () { return voiceReport(); }, engineCache: function () { return audio.cacheInfo ? audio.cacheInfo() : null; }, engine: function () { return { mode: audio.mode, err: audio.err || null, out: audio.outputInfo() }; }, select: function (i) { selectSong(i); }, showLine: function (i, frac) { DEV.lyrics = false; prepLines(song); buildCurrent($('lyricCur'), song.lines[i].words, 88, 60); $('lyricNext').textContent = song.lines[i + 1] ? lineText(song.lines[i + 1]) : ''; fitLyric($('lyricNext'), 54, 34, false); if (frac != null) { var l = song.lines[i]; for (var r = 0; r < wipe.rows.length; r++) setWipe(r, wipeX(wipe.rows[r], l.t + frac * (lineEndOf(l) - l.t))); } return { rows: wipe.rows.length, size: $('lyricCur').style.fontSize, text: lineText(song.lines[i]) }; }, duetAt: function (h) { DEV.lyrics = false; prepLines(song); lastLine = -1; renderDuetLyrics(h); var ids = ['lyricPrev', 'lyricCur', 'lyricNext', 'lyricNext2', 'lyricNext3']; return { idx: duetIndex(h), n: song.lines.length, W: LYRIC_W, box: $('lyrics').getBoundingClientRect().toJSON(), slots: ids.map(function (id) { var e = $(id), r = e.getBoundingClientRect(); return { id: id, text: e.textContent, fs: parseFloat(e.style.fontSize), clip: e.style.textOverflow === 'ellipsis', sw: id === 'lyricCur' ? Math.max.apply(null, [].map.call(e.children, function (c) { return c.offsetWidth; }).concat([0])) : e.scrollWidth, top: r.top, bottom: r.bottom, rows: id === 'lyricCur' ? e.children.length : 0 }; }) }; }, lineT: function (i) { return song.lines[i].t; }, lyricsOn: function () { DEV.lyrics = true; lastLine = -1; }, songs: function () { return songs.map(function (s) { prepLines(s); return { id: s.id, lines: s.lines.map(function (l) { return lineText(l).length; }), raw: (s.rawLines || s.lines).length }; }); }, calibrate: startCalibration, cal: function () { return { done: calDone, latency: CFG.outputLatencyMs, title: $('calTitle').textContent }; }, start: startGame, pads: padInfo, play: function (v) { if (PLAYS.indexOf(v) >= 0) { localStorage.setItem('karaoke.play', v); renderPlay(); } return play(); }, beat: function () { return beat && { kind: G.kind, diff: beat.diff, input: beat.input, jam: beat.jam, units: beat.units, holds: beat.holds, pts: beat.pts, total: beat.prompts.length, next: beat.next, score: beat.score(), combo: beat.combo, counts: beat.counts, tier: beat.tier, anchors: beat.anch ? beat.anch.filter(function (x) { return x.ok; }).map(function (x) { return x.t; }) : null, lastH: beat.lastH, offset: beat.offset, upcoming: beat.prompts.slice(beat.next, beat.next + 12).filter(function (p) { return !p.r; }).map(function (p) { return { t: p.t, lane: p.lane, dur: p.dur }; }), h: clock() - outLat() / 1000 }; }, beatPress: function (lane, h) { if (!beat) return null; var r = beat.press(lane, h, 'test'); return r; }, key: function (k) { onKey(fakeKey(k, 'remote', 0)); }, hit: function () { return { level: 'none', kit: !!kit, rumble: rumbleLevel() }; }, padButton: function (i) { padButton(i, { index: 0, mapping: 'standard', timestamp: performance.now() }, performance.now()); }, beatOffset: beatOffsetMs, state: function () { return { screen: screen, t: clock(), score: scorer && scorer.liveScore(), frames: scorer && scorer.frames.length }; } };
+    results: function () { return { phase: RS.phase, btn: RS.btns[RS.idx] && RS.btns[RS.idx][0], rows: $('mrRows').children.length }; }, guideGain: function () { return audio.guide ? +audio.guide.gain.value.toFixed(3) : null; }, toast: function (m, ms) { toast(m, ms); }, paused: function () { return paused; }, mode: function (m) { if (m) localStorage.setItem('karaoke.mode', m); renderHomePlayers(); return mode(); }, round: function () { return G && { mode: G.mode, slots: G.slots, scores: G.slots.map(function (s) { return G.scorers[s].liveScore(); }), notes: G.slots.map(function (s) { return G.idx[s].length; }) }; }, jitter: function (reset) { var r = { n: JS.n, avg: JS.n ? +(JS.sum / JS.n).toFixed(1) : 0, max: Math.round(JS.max), over50: JS.over50, on: dejitterOn, P: Object.keys(DJ).map(function (k) { return [+k, +(DJ[k].P || 0).toFixed(3)]; }) }; if (reset) JS = { n: 0, sum: 0, max: 0, over50: 0 }; return r; }, home: function () { return { certOk: certOk, caVisible: $('caBox').style.display !== 'none', players: $('playersHome').textContent, mode: $('modeHome').textContent }; }, guide: function (lv) { if (lv) setGuide(lv); if (audio.mode === 'webaudio') return { level: guideLevel(), vol: audio.guide.gain.value > 0.001 || audio.guide.gain.value === 0 ? GUIDE[guideLevel()] * (screen === 'game' && !finished ? 1 : 0) : 0, playing: audio.guideLocked() && GUIDE[guideLevel()] > 0, drift: 0, median: 0, rate: 1, src: audio.guideUrl, engine: 'webaudio', locked: audio.guideLocked() }; return { level: guideLevel(), vol: guideEl.volume, playing: !guideEl.paused, drift: guideEl.currentTime - audio.currentTime, median: guideMedian, rate: guideEl.playbackRate, src: guideEl.getAttribute('src'), engine: 'element' }; }, voice: function () { return voiceReport(); }, engineCache: function () { return audio.cacheInfo ? audio.cacheInfo() : null; }, engine: function () { return { mode: audio.mode, err: audio.err || null, out: audio.outputInfo() }; }, select: function (i) { selectSong(i); }, showLine: function (i, frac) { DEV.lyrics = false; prepLines(song); buildCurrent($('lyricCur'), song.lines[i].words, 88, 60); $('lyricNext').textContent = song.lines[i + 1] ? lineText(song.lines[i + 1]) : ''; fitLyric($('lyricNext'), 54, 34, false); if (frac != null) { var l = song.lines[i]; for (var r = 0; r < wipe.rows.length; r++) setWipe(r, wipeX(wipe.rows[r], l.t + frac * (lineEndOf(l) - l.t))); } return { rows: wipe.rows.length, size: $('lyricCur').style.fontSize, text: lineText(song.lines[i]) }; }, duetAt: function (h) { DEV.lyrics = false; prepLines(song); lastLine = -1; renderDuetLyrics(h); var ids = ['lyricPrev', 'lyricCur', 'lyricNext', 'lyricNext2', 'lyricNext3']; return { idx: duetIndex(h), n: song.lines.length, W: LYRIC_W, box: $('lyrics').getBoundingClientRect().toJSON(), slots: ids.map(function (id) { var e = $(id), r = e.getBoundingClientRect(); return { id: id, text: e.textContent, fs: parseFloat(e.style.fontSize), clip: e.style.textOverflow === 'ellipsis', sw: id === 'lyricCur' ? Math.max.apply(null, [].map.call(e.children, function (c) { return c.offsetWidth; }).concat([0])) : e.scrollWidth, top: r.top, bottom: r.bottom, rows: id === 'lyricCur' ? e.children.length : 0 }; }) }; }, lineT: function (i) { return song.lines[i].t; }, lyricsOn: function () { DEV.lyrics = true; lastLine = -1; }, songs: function () { return songs.map(function (s) { prepLines(s); return { id: s.id, lines: s.lines.map(function (l) { return lineText(l).length; }), raw: (s.rawLines || s.lines).length }; }); }, calibrate: startCalibration, cal: function () { return { done: calDone, latency: CFG.outputLatencyMs, title: $('calTitle').textContent }; }, start: startGame, pads: padInfo, play: function (v) { if (PLAYS.indexOf(v) >= 0) { localStorage.setItem('karaoke.play', v); renderPlay(); } return play(); }, beat: function () { return beat && { kind: G.kind, diff: beat.diff, input: beat.input, jam: beat.jam, units: beat.units, holds: beat.holds, pts: beat.pts, total: beat.prompts.length, next: beat.next, score: beat.score(), combo: beat.combo, counts: beat.counts, tier: beat.tier, anchors: beat.anch ? beat.anch.filter(function (x) { return x.ok; }).map(function (x) { return x.t; }) : null, lastH: beat.lastH, offset: beat.offset, upcoming: beat.prompts.slice(beat.next, beat.next + 12).filter(function (p) { return !p.r; }).map(function (p) { return { t: p.t, lane: p.lane, dur: p.dur }; }), h: clock() - outLat() / 1000 }; }, beatPress: function (lane, h) { if (!beat) return null; var r = beat.press(lane, h, 'test'); return r; }, key: function (k) { onKey(fakeKey(k, 'remote', 0)); }, hit: function () { return { level: 'none', kit: !!kit, rumble: rumbleLevel() }; }, haptics: function () { return { level: rumbleLevel(), method: rumble.method, result: rumble.lastResult, error: rumble.lastError, unsupported: rumble.unsupported, pads: padList().map(padHapticsCaps), navVibrate: typeof navigator.vibrate === 'function' }; }, hapticsTest: function () { rumbleTestPulse(); return 'ok'; }, padButton: function (i) { padButton(i, { index: 0, mapping: 'standard', timestamp: performance.now() }, performance.now()); }, beatOffset: beatOffsetMs, state: function () { return { screen: screen, t: clock(), score: scorer && scorer.liveScore(), frames: scorer && scorer.frames.length }; } };
   window.KaraokeTVDebug.joinQr = function () { var e = $('gQr'), r = e.getBoundingClientRect(), g = $('game').classList.contains('qron'); function rc(id) { var q = $(id).getBoundingClientRect(); return { x: Math.round(q.left), y: Math.round(q.top), r: Math.round(q.right), b: Math.round(q.bottom) }; } return { on: g, vis: g && getComputedStyle(e).display !== 'none', rect: { x: Math.round(r.left), y: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }, lyrics: rc('lyrics'), lane: rc('laneWrap'), cards: rc('pCards'), label: e.textContent.trim(), hasSvg: !!e.querySelector('svg'), setting: joinQrOn() }; };
   window.KaraokeTVDebug.late = function () { return G && { slots: G.slots.slice(), late: JSON.parse(JSON.stringify(G.late)), owner: G.owner && G.owner.slice(), mode: G.mode, multi: G.multi, cards: $('pCards').querySelectorAll('.pc').length, cls: $('game').className }; };
 
@@ -2095,14 +2490,30 @@
   // Hover moves the highlight (song cards, bottom-row buttons); click acts: card = play (select first if it isn't selected yet),
   // category = switch, bottom-row button = its action, mode tabs, search box, pause menu, results buttons, loading Cancel / Try again,
   // wheel or the \u25b2 \u25bc tabs scroll the list. Everything routes through the same functions the remote keys use.
-  var PTR = { x: -9, y: -9, t: 0, wheelT: 0 };
+  var PTR = { x: -9, y: -9, t: 0, wheelT: 0, touchAt: 0, tapIx: -1 };
   function ptrIndex(el) { var c = el && el.closest ? el.closest('.song-card') : null; if (!c || c.parentNode !== $('songList') || c.classList.contains('nomatch')) return -1; return Array.prototype.indexOf.call(c.parentNode.children, c); }
   function ptrKey(k) { onKey(fakeKey(k, 'remote', 0)); }
   function ptrStep(dir) {   // move the highlight through the visible list
     var vl = visList, n = vl ? vl.length : songs.length; if (!n) return;
     var pos = vl ? Math.max(0, vl.indexOf(selected)) : selected, np = Math.max(0, Math.min(n - 1, pos + dir)); selectSong(vl ? vl[np] : np);
   }
+  // A finger tap synthesizes mouseover/mousemove/click after touchend. Hover-select would
+  // scroll the list under the finger (scrollList) so the leftover click, or a second hit-test,
+  // lands on a different song. Remember the card pressed; ignore touch-generated hover.
+  function ptrFromTouch(e) {
+    if (e && e.pointerType === 'touch') return true;
+    try { if (e && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return true; } catch (er) {}
+    return performance.now() - PTR.touchAt < 800;
+  }
+  function ptrMarkTouch(el) { PTR.touchAt = performance.now(); var i = ptrIndex(el); if (i >= 0) PTR.tapIx = i; }
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'touch') ptrMarkTouch(e.target);
+    else if (e.pointerType === 'mouse') PTR.tapIx = -1;
+  }, true);
+  document.addEventListener('touchstart', function (e) { ptrMarkTouch(e.target); }, true);
+  document.addEventListener('touchend', function () { PTR.touchAt = performance.now(); }, true);
   document.addEventListener('mousemove', function (e) {
+    if (ptrFromTouch(e)) return;
     var b = document.body; if (!b.classList.contains('ptr')) b.classList.add('ptr');
     var now = performance.now(); if (Math.abs(e.clientX - PTR.x) + Math.abs(e.clientY - PTR.y) < 4 || now - PTR.t < 40) return; PTR.x = e.clientX; PTR.y = e.clientY; PTR.t = now;
     if (screen !== 'home' || BUSY.on || REC.ui || imeLock || ($('searchOverlay') && $('searchOverlay').classList.contains('open'))) return;
@@ -2133,29 +2544,48 @@
         if (ci >= 0) { setCat(ci, true); catFocusSet(true); } return;
       }
       if ((el = t.closest('#homeRow .hbtn'))) { var bi = Array.prototype.indexOf.call(rowBtns(), el); focusRow(bi); rowAction(el.getAttribute('data-act')); return; }
-      if ((el = t.closest('#modeSwitch [data-k]'))) { var kk = el.getAttribute('data-k'); localStorage.setItem('karaoke.play', (kk === 'beat' || kk === 'duet') ? kk + '-' + playDiff() : kk); renderPlay(); return; }
+      if ((el = t.closest('#beatListSwitch [data-bl]'))) { setBeatList(el.getAttribute('data-bl')); return; }
+      if ((el = t.closest('#modeSwitch [data-k]'))) { var kk = el.getAttribute('data-k'); if (kk === 'rec' && !ADMIN.on) return; localStorage.setItem('karaoke.play', (kk === 'beat' || kk === 'duet') ? kk + '-' + playDiff() : kk); renderPlay(); return; }
       if (t.closest('#searchSlot')) { searchOpen(); return; }
       if (t.closest('#ptrUp')) { ptrStep(-4); return; }
       if (t.closest('#ptrDown')) { ptrStep(4); return; }
       var ix = ptrIndex(t);
+      if (PTR.tapIx >= 0 && performance.now() - PTR.touchAt < 800) { ix = PTR.tapIx; PTR.tapIx = -1; }
       if (ix >= 0) {
         catFocusSet(false);
         if (t.closest('.fav-h')) { if (ix !== selected) selectSong(ix); toggleFav(); return; }
         if (ix !== selected || focusCal) { selectSong(ix); if (!t.closest('.play')) return; }
         ptrKey(13); return;
       }
+      // Preview-card PLAY starts the song (same as OK). v13.11.1 pointer support never wired #pvPlay.
+      if (t.closest('#pvPlay')) { catFocusSet(false); if (songs.length) selectSong(selected); ptrKey(13); return; }
       if (t.closest('#playNow')) { rowAction('play'); return; }
       return;
     }
     if (screen === 'game') {
-      if (paused) { if ((el = t.closest('#pauseMenu .pm-item'))) { var pi = Array.prototype.indexOf.call(pmItems(), el); pmFocus(pi); pmAction(el.getAttribute('data-act')); } else if (!t.closest('#pauseMenu')) resumeGame(); return; }
-      if (!finished) ptrKey(13);   // tap the screen = pause (same as OK)
+      if (PHONE && !paused && window.KTVMic && t.closest('#micChip')) { KTVMic.chipTap(); return; }   // v13.18.7: the mic chip is its own button; it never pauses the song
+      if (paused) { if (performance.now() - menuActAt < 280) return; if ((el = t.closest('#pauseMenu .pm-item'))) { var pi = Array.prototype.indexOf.call(pmItems(), el); pmFocus(pi); menuActAt = performance.now(); pmAction(el.getAttribute('data-act')); } else if (!t.closest('#pauseMenu')) resumeGame(); return; }
+      if (!finished) {
+        // tap the screen = pause (same as OK) -- on a touch device with the on-screen pad up, ONLY the Pause key pauses (v13.18.6): a thumb that
+        // lands on the stage, between buttons or while reaching for the pad must never open the menu. No pad (Off / keyboard took over) = old behaviour.
+        var TK = window.KaraokeTouch, tm = TOUCHY && TK ? TK.mode() : 'off';
+        if (tm === 'off' || (tm === 'collapsed' && !PHONE)) ptrKey(13);
+      }
       return;
     }
     if (screen === 'results') {
-      if ((el = t.closest('#rsBtns .rs-btn'))) { rsFocus(Array.prototype.indexOf.call($('rsBtns').children, el)); ptrKey(13); } else if (RS.phase === 'win' && t.closest('#results')) ptrKey(13);
+      if (performance.now() - menuActAt < 280) return; if ((el = t.closest('#rsBtns .rs-btn'))) { rsFocus(Array.prototype.indexOf.call($('rsBtns').children, el)); menuActAt = performance.now(); ptrKey(13); } else if (RS.phase === 'win' && t.closest('#results')) ptrKey(13);
     }
   }, true);
+
+  // phone play: turning the phone upright mid-song pauses it (the rotate prompt covers the screen) instead of letting the song run unseen
+  if (PHONE && window.matchMedia) {
+    var portraitMq = window.matchMedia('(orientation: portrait)'), onPortrait = function () { if (portraitMq.matches && screen === 'game' && !finished && !paused) pauseGame(); };
+    if (portraitMq.addEventListener) portraitMq.addEventListener('change', onPortrait); else if (portraitMq.addListener) portraitMq.addListener(onPortrait);
+    // best effort: ask for landscape (works in fullscreen / installed web apps; silently refused elsewhere)
+    document.addEventListener('touchend', function lockOnce() { document.removeEventListener('touchend', lockOnce); try { var so = window.screen && window.screen.orientation; if (so && so.lock) so.lock('landscape').catch(function () {}); } catch (e) {} }, { once: true, passive: true });
+    document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+  }
 
   // ---------- perf telemetry + dev FPS overlay (toggle: RED key on the remote, or F) ----------
   var perf = { frames: 0, last: performance.now(), prevFrame: 0, gaps: [], work: [] }, fpsEl = null;
@@ -2193,7 +2623,7 @@
     requestAnimationFrame(perfTick);
   }
   requestAnimationFrame(perfTick);
-  applyVoice(); renderPlay(); renderSync(); detectAudioOut('start'); watchAudioOut();
+  applyVoice(); renderPlay(); renderSync(); detectAudioOut('start'); watchAudioOut(); hapticsDebugInit();
   try { tizen.tvinputdevice.registerKey('ColorF0Red'); } catch (e) {}
   try { tizen.tvinputdevice.registerKey('ColorF2Yellow'); } catch (e) {}
   try { tizen.tvinputdevice.registerKey('ColorF3Blue'); } catch (e) {}

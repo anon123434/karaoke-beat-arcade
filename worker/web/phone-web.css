@@ -17,43 +17,55 @@
 .ktv-simple #turn { font-size: 24px; color: #ffd75e; }
 
 img.wordmark, h1.kba-h .kba-logo { display:block; width:min(78vw,300px); height:auto; margin:0 auto; filter: drop-shadow(0 4px 14px rgba(0,0,0,.45)); }
-.pr { position:fixed; inset:0; z-index:80; display:none; flex-direction:column; align-items:center; justify-content:space-between;
-  padding: max(8px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
+/* Results card: sized to the visible phone viewport (100dvh + safe-area), so the
+   honors badge and coolest.co/kba line stay on screen even with the iOS Safari
+   toolbar up. The stage scrolls if a short phone still runs out of room. */
+.pr { position:fixed; inset:0; z-index:80; display:none; flex-direction:column; align-items:center; justify-content:flex-start;
+  box-sizing:border-box; width:100%; height:100%; height:100dvh; max-height:100dvh;
+  padding: max(8px, env(safe-area-inset-top, 0px)) 16px max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px));
   background: #12052e url(/kba/web/m/bg.webp) center bottom/cover no-repeat; color:#fff; text-align:center;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-x:hidden; overflow-y:auto; -webkit-overflow-scrolling:touch; }
 .pr::before { content:""; position:absolute; inset:0; background: radial-gradient(70% 50% at 50% 40%, rgba(18,5,46,.35), rgba(8,2,26,.55) 80%); pointer-events:none; }
-.pr-stage { position:relative; z-index:1; flex:1; width:100%; max-width:430px; display:flex; flex-direction:column; align-items:center; justify-content:space-evenly; min-height:0; }
-.pr-logo { width: min(82%, 340px); height:auto; filter: drop-shadow(0 4px 16px rgba(0,0,0,.5)); }
-.pr-player { display:flex; flex-direction:column; align-items:center; gap:6px; }
-.pr-av { width: 86px; height:86px; border-radius:50%; object-fit:cover; border:3px solid #ffd75e; box-shadow:0 0 18px rgba(255,215,94,.55); background:#1a0838; }
-.pr-name { font-size: 26px; font-weight:900; }
-.pr-song { display:flex; align-items:center; gap:12px; text-align:left; width:100%; max-width:360px; }
-.pr-art { width:64px; height:64px; border-radius:14px; object-fit:cover; background:#1a0838; box-shadow:0 0 0 2px rgba(255,255,255,.2); }
-.pr-song b { display:block; font-size:18px; line-height:1.15; }
-.pr-song span { font-size:14px; color:#c9b8ff; }
-.pr-score { font-size: 92px; font-weight:900; line-height:.9; letter-spacing:-2px;
+.pr-stage { position:relative; z-index:1; flex:1 1 auto; width:100%; max-width:430px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap: clamp(4px, 1.2vh, 12px); min-height:0; }
+.pr-logo { width: min(72%, 300px); height:auto; flex-shrink:0; filter: drop-shadow(0 4px 16px rgba(0,0,0,.5)); }
+.pr-player { display:flex; flex-direction:column; align-items:center; gap:4px; flex-shrink:0; }
+.pr-av { width: clamp(56px, 11vh, 86px); height: clamp(56px, 11vh, 86px); border-radius:50%; object-fit:cover; border:3px solid #ffd75e; box-shadow:0 0 18px rgba(255,215,94,.55); background:#1a0838; }
+.pr-name { font-size: clamp(20px, 3.6vh, 26px); font-weight:900; }
+.pr-song { display:flex; align-items:center; gap:12px; text-align:left; width:100%; max-width:360px; flex-shrink:0; }
+.pr-art { width: clamp(48px, 9vh, 64px); height: clamp(48px, 9vh, 64px); border-radius:14px; object-fit:cover; background:#1a0838; box-shadow:0 0 0 2px rgba(255,255,255,.2); flex-shrink:0; }
+.pr-art.off { display:none; }
+.pr-song.no-art { justify-content:center; text-align:center; }
+.pr-song b { display:block; font-size:clamp(16px, 2.6vh, 18px); line-height:1.15; }
+.pr-song span { font-size:clamp(13px, 2.1vh, 14px); color:#c9b8ff; }
+.pr-score { font-size: clamp(56px, 12.5vh, 92px); font-weight:900; line-height:.9; letter-spacing:-2px; flex-shrink:0;
   background: linear-gradient(180deg, #fffbe6 0%, #ffe27a 38%, #ffb52e 72%, #ff8a1c 100%);
   -webkit-background-clip:text; background-clip:text; color:transparent; filter: drop-shadow(0 4px 0 rgba(138,61,0,.4)); }
-.pr-grade-row { display:flex; align-items:center; gap:14px; }
-.pr-stars { font-size:28px; letter-spacing:2px; color:#4a3a20; }
+.pr-grade-row { display:flex; align-items:center; gap:14px; flex-shrink:0; }
+.pr-stars { font-size:clamp(22px, 3.8vh, 28px); letter-spacing:2px; color:#4a3a20; }
 .pr-stars i { font-style:normal; } .pr-stars i.on { color:#ffd75e; text-shadow:0 0 10px rgba(255,215,94,.8); }
-.pr-grade { width:52px; height:52px; border-radius:50%; display:flex; align-items:center; justify-content:center;
-  font-size:28px; font-weight:900; color:#ffd75e; background: radial-gradient(circle at 35% 30%, #ff8fd0, #8b2bd6 70%);
+.pr-grade { width:clamp(44px, 7vh, 52px); height:clamp(44px, 7vh, 52px); border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-size:clamp(22px, 3.6vh, 28px); font-weight:900; color:#ffd75e; background: radial-gradient(circle at 35% 30%, #ff8fd0, #8b2bd6 70%);
   box-shadow: 0 0 16px rgba(255,63,164,.55), inset 0 2px 0 rgba(255,255,255,.35); border:2px solid rgba(255,255,255,.35); }
-.pr-place { font-size:22px; font-weight:900; }
+.pr-place { font-size:clamp(18px, 3vh, 22px); font-weight:900; flex-shrink:0; }
 .pr-place.win { color:#ffd75e; text-shadow:0 0 14px rgba(255,215,94,.7); }
-.pr-stats { display:flex; gap:8px; width:100%; max-width:360px; }
+.pr-stats { display:flex; gap:8px; width:100%; max-width:360px; flex-shrink:0; }
 .pr-stats div { flex:1; background:rgba(18,7,44,.62); border:1.5px solid rgba(255,255,255,.16); border-radius:16px; padding:8px 4px; }
 .pr-stats small { display:block; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#c9b8ff; }
-.pr-stats b { font-size:22px; }
-.pr-badge { font-size:20px; font-weight:900; padding:6px 16px; border-radius:99px; }
+.pr-stats b { font-size:clamp(18px, 3.2vh, 22px); }
+.pr-actions { position:relative; z-index:2; flex:0 0 auto; width:100%; max-width:360px; display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:10px; padding:8px 0 4px; }
+.pr-url { font-size:clamp(16px, 2.8vh, 22px); font-weight:900; letter-spacing:.02em; flex-shrink:0; }
+.pr-honors:empty { display:none; }
+.pr-badge { font-size:clamp(16px, 2.6vh, 20px); font-weight:900; padding:6px 16px; border-radius:99px; }
 .pr-badge.rec { color:#3a1600; background:linear-gradient(180deg,#ffe27a,#ffb52e); box-shadow:0 0 18px rgba(255,180,46,.6); }
 .pr-badge.pb { color:#04151a; background:#3ff2ff; box-shadow:0 0 18px rgba(63,242,255,.55); }
-.pr-url { font-size:22px; font-weight:900; letter-spacing:.02em; }
-.pr-save { position:relative; z-index:1; width:min(100%,360px); font-size:22px; font-weight:900; padding:14px 20px; border:0; border-radius:99px; cursor:pointer; color:#3a1600;
-  background:linear-gradient(180deg,#fff3b0,#ffd84d 40%,#ffb21e); box-shadow:inset 0 2px 0 rgba(255,255,255,.8), 0 0 0 3px rgba(255,236,170,.5), 0 8px 22px rgba(255,150,20,.45); }
-.pr-save:disabled { opacity:.6; }
-.pr-msg { position:relative; z-index:1; min-height:1.4em; font-size:16px; font-weight:800; color:#ffe27a; }
-body.pr-on, body.pr-on html { overflow: hidden; height: 100%; }
-body.pr-on main { display: none; }
-.pr { overflow: hidden; }
+html.pr-on, body.pr-on { overflow:hidden; height:100%; height:100dvh; }
+body.pr-on main { display:none; }
+
+@media (max-height: 700px) {
+  .pr-logo { width: min(58%, 240px); }
+  .pr-stats div { padding:6px 4px; border-radius:12px; }
+  .pr-badge { padding:5px 12px; }
+  .pr-actions { margin-top:6px; gap:6px; }
+}

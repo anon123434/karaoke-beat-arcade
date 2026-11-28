@@ -1,4 +1,4 @@
-/* hosted /kba song select: World Top 5 + "your best" for the highlighted song (flag LB_PANEL_ENABLED).
+/* coolest.co/kba song select: World Top 5 + "your best" for the highlighted song (flag LB_PANEL_ENABLED).
    No network per highlight: one cached snapshot of every song's top 5 + one call for the players' own bests. */
 (function () {
   'use strict';

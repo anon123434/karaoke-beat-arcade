@@ -1,4 +1,4 @@
-/* hosted /kba ONLINE 1v1 (flag ONLINE_ENABLED): lobby of open challenges, quick match, waiting, VS countdown,
+/* coolest.co/kba ONLINE 1v1 (flag ONLINE_ENABLED): lobby of open challenges, quick match, waiting, VS countdown,
    live score bars, winner reveal, rematch, 15 s reconnect or forfeit. Scoring stays local (phone pitch -> this screen);
    only start time and scores travel. Talks to app.js through window.KaraokeTVOnline (build.mjs patch). */
 (function () {

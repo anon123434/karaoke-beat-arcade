@@ -1,13 +1,12 @@
-// Karaoke Beat Arcade edge Worker:
-//   /            -> redirect to /kba/
-//   /kba/...    -> web build of the TV app (static assets + rooms + leaderboard), private (invite cookie / room code)
-//   /karaoke    -> redirect to /kba/
+// coolest.co edge Worker:
+//   /            -> plain "coolest.co" page (Futura)
+//   /kba/...    -> KaraokeTV web build (static assets + rooms + leaderboard). Open to play; phone QR join uses a room cookie.
+//   /karaoke, /heudhdb733 -> redirect to /kba/
 //   anything else -> 404
-// Secrets (wrangler secret put): INVITE_CODE, SECRET, RELAY_TOKEN (optional). See ../README.md.
 import QRCode from 'qrcode';
 import SONGS from './songs-meta.json';
 import SIZES from './asset-sizes.json';
-import { GATE_HTML, MOBILE_HTML, ABOUT_HTML } from './pages.js';
+import { HOME_HTML, mobileHtml, JOIN_ERR_HTML, ABOUT_HTML, FONT_B64 } from './pages.js';
 export { Room } from './room.js';
 export { Board } from './board.js';
 export { Lobby } from './lobby.js';
@@ -25,17 +24,23 @@ async function hmac(secret, msg) {
 }
 function cookies(req) { const o = {}; (req.headers.get('cookie') || '').split(/;\s*/).forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = p.slice(i + 1); }); return o; }
 async function access(req, env) {
-  const c = cookies(req), out = { invite: false, room: null };
-  if (c.ktv_inv && c.ktv_inv === await hmac(env.SECRET, 'inv:' + env.INVITE_CODE)) out.invite = true;
+  // App is open (no secret-code lock). Phone QR join is still authorized only by the room cookie.
+  const c = cookies(req), out = { invite: true, room: null };
   if (c.ktv_ph) { const [room, sig] = c.ktv_ph.split('.'); if (ROOM_RE.test(room) && sig === await hmac(env.SECRET, 'ph:' + room)) out.room = room; }
   return out;
 }
 const isPhone = ua => /iPhone|iPod|Windows Phone|BlackBerry|IEMobile|Opera Mini/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua)) || /Mobile.*Firefox/i.test(ua);
+// ktv_play: the phone chose "Play on this phone" (the TV web app on this device with the touch gamepad).
+const playOnPhone = (req, url) => cookies(req).ktv_play === '1' || url.searchParams.get('play') === '1';
+const playCookie = url => 'ktv_play=1; Path=/kba; Max-Age=31536000; SameSite=Lax' + (url.protocol === 'https:' ? '; Secure' : '');
+const isQuota = e => /free tier|allowed volume/i.test(String(e && e.message || e || ''));
+const joinErr = (title, why, status) => html(JOIN_ERR_HTML.replace('%%TITLE%%', title).replace('%%WHY%%', why), status, status === 503 ? { 'Retry-After': '3600' } : {});
+const QUOTA_WHY = 'The daily limit for joining with a phone has been reached, so the room cannot connect right now. It resets at 4 PM Pacific. You can also use the TV\u2019s local QR on the same Wi\u2011Fi.';
 const sec = h => { const r = new Headers(h); r.set('X-Robots-Tag', NOINDEX); r.set('Referrer-Policy', 'no-referrer'); r.set('X-Content-Type-Options', 'nosniff'); return r; };
 const html = (body, status = 200, extra = {}) => new Response(body, { status, headers: sec({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...extra }) });
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), { status, headers: sec({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra }) });
 const redirect = (to, extra = {}) => new Response(null, { status: 302, headers: sec({ Location: to, 'Cache-Control': 'no-store', ...extra }) });
-const NOT_FOUND_HTML = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not found</title><style>html,body{height:100%;margin:0}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a0a0a;color:#fafafa;font-family:system-ui,sans-serif;font-weight:700}h1{margin:0;font-size:clamp(40px,10vw,96px)}a{color:#bdbdbd;text-decoration:none;border-bottom:1px solid #3a3a3a;font-size:14px;letter-spacing:.06em}</style></head><body><h1>404</h1><a href="/kba/">Karaoke Beat Arcade</a></body></html>';
+const NOT_FOUND_HTML = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not found · coolest.co</title><style>@font-face{font-family:"Jost cc";src:url(/_f/jost-cc.woff2) format("woff2");font-weight:700;font-display:block}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a0a0a;color:#fafafa;font-family:Futura,"Futura PT","Jost cc","Century Gothic","Avenir Next",sans-serif;font-weight:700}h1{margin:0;font-size:clamp(40px,10vw,96px)}a{color:#bdbdbd;text-decoration:none;border-bottom:1px solid #3a3a3a;font-size:14px;letter-spacing:.06em}</style></head><body><h1>404</h1><a href="/">coolest.co</a></body></html>';
 const notFound = () => new Response(NOT_FOUND_HTML, { status: 404, headers: sec({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' }) });
 const board = env => env.BOARD.get(env.BOARD.idFromName('global'));
 const room = (env, code) => env.ROOM.get(env.ROOM.idFromName(code));
@@ -78,12 +83,13 @@ function slice(body, from, to) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), p = url.pathname;
-    if (p === '/' || p === '/index.html') return redirect(BASE + '/');
-    if (/^\/karaoke(\/.*)?$/i.test(p)) return redirect(BASE + '/');
+    if (p === '/' || p === '/index.html') return new Response(HOME_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    if (p === '/_f/jost-cc.woff2') return new Response(Uint8Array.from(atob(FONT_B64), c => c.charCodeAt(0)), { headers: { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=31536000, immutable' } });
+    if (/^\/(sing|karaoke|heudhdb733)(\/.*)?$/i.test(p)) return redirect(BASE + '/');
     if (p === '/kba' || p.startsWith('/kba/')) return sing(req, env, ctx, url);
     if (p === '/favicon.ico') return env.ASSETS.fetch(new Request(new URL(BASE + '/tv/icon.png', url))).then(r => new Response(r.body, { status: r.status, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } }));
-    if (p === '/robots.txt') return new Response('User-agent: *\nDisallow: /kba\nDisallow: /karaoke\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
-    return notFound();
+    if (p === '/robots.txt') return new Response('User-agent: *\nDisallow: /kba\nDisallow: /sing\nDisallow: /karaoke\nDisallow: /heudhdb733\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    return notFound();   // nothing else lives on coolest.co any more
   }
 };
 
@@ -92,7 +98,15 @@ async function sing(req, env, ctx, url) {
   if (p === '/kba') return redirect(BASE + '/' + url.search);
   const sub = p.slice(BASE.length);   // starts with /
   if (/^\/web\/m\/[a-z0-9-]+\.webp$/.test(sub)) return asset(env, req, p, 'public, max-age=604800');   // art for the public phone page
+  if (sub === '/web/splash.css') return asset(env, req, p, 'no-cache');   // styles of the public entry pages (landing, code gate, join error)
   const acc = await access(req, env);
+
+  // ?play=1: remember the phone wants the on-device game, then land on /kba/.
+  if (url.searchParams.get('play') === '1') {
+    const next = new URL(url); next.searchParams.delete('play');
+    const qs = next.searchParams.toString();
+    return redirect(BASE + '/' + (qs ? '?' + qs : ''), { 'Set-Cookie': playCookie(url) });
+  }
 
   // --- QR join: /kba/j/<room>  (room code authorizes the phone; no invite code) ---
   let m;
@@ -111,37 +125,32 @@ async function sing(req, env, ctx, url) {
     const ok = info && (info.known || info.tv);
     console.log('join', m[1], ok ? 'ok' : 'unknown', 'tv=' + !!(info && info.tv), 'known=' + !!(info && info.known));
     if (!ok) {
-      const msg = /free tier|allowed volume/i.test(infoErr)
-        ? 'Cloud join is full for today. Use the TV\u2019s local QR on the same Wi\u2011Fi, or try again after 4 PM Pacific.'
-        : 'This code is old. Scan the code on the TV again.';
-      return html(MOBILE_HTML.replace('%%MSG%%', msg), 404);
+      if (isQuota(infoErr)) return joinErr('Phone join is full for today', QUOTA_WHY, 503);   // not the landing page: it is a join error
+      return html(mobileHtml('This code is old. Scan the code on the TV again.'), 404);
     }
-    return redirect(`${BASE}/phone/?s=${m[1]}`, { 'Set-Cookie': `ktv_ph=${m[1]}.${await hmac(env.SECRET, 'ph:' + m[1])}; Path=/kba; Max-Age=86400; Secure; HttpOnly; SameSite=Lax` });
+    return redirect(`${BASE}/phone/?s=${m[1]}&j=1`, { 'Set-Cookie': `ktv_ph=${m[1]}.${await hmac(env.SECRET, 'ph:' + m[1])}; Path=/kba; Max-Age=86400; Secure; HttpOnly; SameSite=Lax` });
   }
-  // --- invite code ---
-  if (sub === '/api/invite' && req.method === 'POST') {
-    const ip = req.headers.get('cf-connecting-ip') || '?';
-    const fails = await board(env).fetch('https://b/fails?ip=' + encodeURIComponent(ip)).then(r => r.json()).catch(() => ({ n: 0 }));
-    if (fails.n >= 15) return json({ ok: false, msg: 'Too many tries. Wait an hour.' }, 429);
-    let code = ''; try { code = String((await req.json()).code || '').replace(/\D/g, ''); } catch (e) {}
-    if (code !== String(env.INVITE_CODE)) { ctx.waitUntil(board(env).fetch('https://b/fail?ip=' + encodeURIComponent(ip), { method: 'POST' })); await new Promise(r => setTimeout(r, 600)); return json({ ok: false, msg: 'Not quite. Try again.' }, 403); }
-    return json({ ok: true }, 200, { 'Set-Cookie': `ktv_inv=${await hmac(env.SECRET, 'inv:' + env.INVITE_CODE)}; Path=/kba; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax` });
-  }
-
-  // Public disclaimer (linked from the code screen and the phone page; no invite needed)
+  // Public disclaimer (linked from the phone landing and the START overlay)
   if (sub === '/about' || sub === '/about/' || sub === '/disclaimer' || sub === '/disclaimer/') return html(ABOUT_HTML);
+
+  // Phone landing (no code): a phone that has not chosen "Play on this phone" yet. Desktop/TV go straight to START.
+  if (sub === '/' && isPhone(ua) && !playOnPhone(req, url)) return html(mobileHtml(''));
+
+  // Controller page without its room cookie: re-run the QR join once so the cookie is set; never the landing.
+  if (/^\/phone\/?$/.test(sub) && ROOM_RE.test(url.searchParams.get('s') || '') && !acc.room) {
+    if (url.searchParams.get('j') !== '1') return redirect(`${BASE}/j/${url.searchParams.get('s')}`);
+    return joinErr('Your browser blocked the join', 'Allow cookies for coolest.co (turn off Private Browsing or \u201cBlock All Cookies\u201d), then scan the TV code again.', 400);
+  }
 
   // phone-scope paths (QR joiners): phone page, shared libs, art, song.json for pitch notes, STT, ws, leaderboard
   const phoneOk = /^\/(phone\/.*|shared\/.*|web\/.*|tv\/img\/.*|songs\/[a-z0-9-]+\/(song\.json|art\.webp)|api\/stt|ws|api\/lb\/.*|leaderboard\/?)$/.test(sub.replace(/^\//, '/'));
   // Mac relay (TV host role) credential: its own Worker secret, independent of INVITE_CODE, so changing the invite never disconnects the Mac bridge.
   const relayOk = !!(env.RELAY_TOKEN && sub === '/ws' && url.searchParams.get('role') === 'tv' && cookies(req).ktv_inv === env.RELAY_TOKEN);
-  // v13.16: the local relay may READ the world top lists (GET only, same edge cache) so the Samsung TV can show them; it can never write
+  // v13.16: the Mac relay may READ the world top lists (GET only, same edge cache) so the Samsung TV can show them; it can never write
   const relayRead = !!(env.RELAY_TOKEN && req.method === 'GET' && cookies(req).ktv_inv === env.RELAY_TOKEN && sub === '/api/lb/top');
   const allowed = acc.invite || relayOk || relayRead || (acc.room && phoneOk);
   if (!allowed) {
-    if (sub.startsWith('/api/') || sub === '/ws') return json({ error: 'Ask the host for the invite code.' }, 401);
-    if (isPhone(ua)) return html(MOBILE_HTML.replace('%%MSG%%', ''));
-    if (sub === '/' ) return html(GATE_HTML);
+    if (sub.startsWith('/api/') || sub === '/ws') return json({ error: 'scan the TV code again' }, 401);
     return redirect(BASE + '/');
   }
 
@@ -151,17 +160,19 @@ async function sing(req, env, ctx, url) {
     const role = url.searchParams.get('role'), code = url.searchParams.get('s') || '';
     if (!ROOM_RE.test(code)) return json({ error: 'bad room' }, 400);
     if (role === 'tv' && !acc.invite && !relayOk) return json({ error: 'invite needed' }, 401);
-    if (role === 'phone' && !acc.invite && acc.room !== code) return json({ error: 'scan the TV code again' }, 401);
-    return room(env, code).fetch(req);
+    if (role === 'phone' && acc.room !== code) return json({ error: 'scan the TV code again' }, 401);
+    try { return await room(env, code).fetch(req); }
+    catch (e) { return json({ error: isQuota(e) ? 'quota' : 'relay down' }, 503); }   // daily Durable Objects limit: a clean 503 instead of an exception page
   }
   // --- API ---
   if (sub === '/api/session') {
     const code = url.searchParams.get('s') || '';
     if (!ROOM_RE.test(code)) return json({ error: 'bad room' }, 400);
-    const info = await room(env, code).fetch('https://room/info').then(r => r.json()).catch(() => ({}));
+    let relay = 'ok';
+    const info = await room(env, code).fetch('https://room/info').then(r => r.json()).catch(e => { relay = isQuota(e) ? 'quota' : 'down'; return {}; });
     const phoneUrl = `https://${url.host}${BASE}/j/${code}`;
     const qrSvg = await QRCode.toString(phoneUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0b0420', light: '#ffffff' } });
-    return json({ code, phoneUrl, caUrl: '', qrSvg, caQrSvg: '', phone: info.phone || { connected: false, mic: 'off', lat: 0, players: [], certOk: true }, tvConnected: !!info.tv });
+    return json({ code, relay, phoneUrl, caUrl: '', qrSvg, caQrSvg: '', phone: info.phone || { connected: false, mic: 'off', lat: 0, players: [], certOk: true }, tvConnected: !!info.tv });
   }
   // --- online 1v1 + song-select leaderboard panel (flags default OFF: ONLINE_ENABLED / LB_PANEL_ENABLED = "1") ---
   const onlineOn = env.ONLINE_ENABLED === '1', panelOn = env.LB_PANEL_ENABLED === '1';
@@ -190,7 +201,7 @@ async function sing(req, env, ctx, url) {
   if (sub === '/api/online/record') return board(env).fetch('https://b' + sub + url.search);
   if (sub === '/api/lb/top') {   // one snapshot of every song's top 5, cached at the edge (the panel never fetches per highlight)
     const kind = ['sing', 'beat', 'duet'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'sing';
-    const key = new Request('https://lb-cache.invalid/top?kind=' + kind), cache = caches.default;
+    const key = new Request('https://lb-cache.coolest.co/top?kind=' + kind), cache = caches.default;
     let r = url.searchParams.get('fresh') ? null : await cache.match(key);
     if (!r) {
       const body = await board(env).fetch('https://b/api/lb/top?kind=' + kind).then(x => x.text());
@@ -213,14 +224,14 @@ async function sing(req, env, ctx, url) {
     catch (e) { return json({ error: 'Could not hear that. Try again.' }, 500); }
   }
   if (sub === '/api/favorites' || sub === '/api/custom-chart' || sub.startsWith('/api/lb/')) {
-    if (sub === '/api/custom-chart' && req.method === 'POST') { const b = await req.text(); if (b.length > 2 * 1024 * 1024) return json({ error: 'too big' }, 413); }
+    if (sub === '/api/custom-chart' && req.method === 'POST') return json({ error: 'beat mapping is admin-only (saved on the host Mac)' }, 403);
     return board(env).fetch(new Request('https://b' + sub + url.search, req));
   }
   if (sub.startsWith('/api/')) return json({ error: 'unknown' }, 404);
 
   // --- pages + static ---
   if (sub === '/' || sub === '/index.html') {
-    if (isPhone(ua)) return html(MOBILE_HTML.replace('%%MSG%%', ''));
+    if (isPhone(ua) && !playOnPhone(req, url)) return html(mobileHtml(''));
     const r = await env.ASSETS.fetch(new Request(new URL(BASE + '/tv/index.html', url)));
     let t = await r.text();
     t = t.replace('<head>', '<head>\n<base href="' + BASE + '/tv/">');

@@ -1,4 +1,4 @@
-// Hosted web build: everything is served by the Cloudflare Worker under /kba.
+// coolest.co/kba (hosted web build): everything is served by the Cloudflare Worker under /kba.
 window.KARAOKE_CONFIG = { server: location.origin + '/kba', outputLatencyMs: 120, web: true };
 try { var saved = +localStorage.getItem('karaoke.outputLatencyMs'); if (saved >= 0 && localStorage.getItem('karaoke.outputLatencyMs') !== null) window.KARAOKE_CONFIG.outputLatencyMs = saved; } catch (e) {}
 (function () {

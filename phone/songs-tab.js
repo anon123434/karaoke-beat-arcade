@@ -1,6 +1,6 @@
 /* Phone "Songs" tab (v13.12): search every song by title or artist (instant, filtered on the phone from a ~7 KB index, no audio),
    browse by category, and either "Play now" (TV idle) or "Add to queue". The TV owns the queue (tv/queue.js); this page only
-   sends a song id and shows what the TV reports. Works on the local server and on the hosted /kba build (same frames). */
+   sends a song id and shows what the TV reports. Works on the local server and on coolest.co/kba (same frames). */
 (function () {
   'use strict';
   var d = document, $ = function (id) { return d.getElementById(id); };
@@ -56,7 +56,7 @@
   function ensureIndex() {
     if (IDX || loading) return; loading = true;
     fetch('songs-index.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
-      IDX = j; S = j.songs.map(function (a) { return { id: a[0], t: a[1], a: a[2], c: a[3], added: a[4] || '' }; }); CATS = j.cats;
+      IDX = j; S = j.songs.map(function (a) { return { id: a[0], t: a[1], a: a[2], c: a[3], added: a[4] || '', addedAt: a[5] || '' }; }); CATS = j.cats;
       if (window.KaraokeSearch) FUZ = KaraokeSearch.index(S.map(function (s) { return { title: s.t, artist: s.a }; }));
       renderCats(); render();
     }).catch(function () { $('sEmpty').style.display = ''; $('sEmpty').innerHTML = 'Couldn\u2019t load the song list. <button id="sRetry" style="margin-top:8px;padding:8px 16px;border-radius:10px;border:2px solid #fff3;background:#fff1;color:#fff;font-size:15px">Try again</button>'; $('sRetry').onclick = function () { ensureIndex(); }; }).then(function () { loading = false; });
@@ -83,7 +83,7 @@
       if (!FUZ) { var qq = q.trim().toLowerCase(); S.forEach(function (s, k) { if ((s.t + ' ' + s.a).toLowerCase().indexOf(qq) >= 0) r.push({ i: k }); }); }
       for (i = 0; i < r.length; i++) if (cat < 0 || S[r[i].i].c.indexOf(cat) >= 0) list.push(r[i].i);
     } else for (i = 0; i < S.length; i++) if (cat < 0 || S[i].c.indexOf(cat) >= 0) list.push(i);
-    if (!q.trim() && cat >= 0 && CATS[cat] && CATS[cat][0] === 'new') list.sort(function (a, b) { var da = S[a].added || '', db = S[b].added || ''; return da < db ? 1 : da > db ? -1 : 0; });   // v13.14 Newly Added, newest first
+    if (!q.trim() && cat >= 0 && CATS[cat] && CATS[cat][0] === 'new') list.sort(function (a, b) { var da = S[a].addedAt || S[a].added || '', db = S[b].addedAt || S[b].added || ''; return da < db ? 1 : da > db ? -1 : 0; });   // v13.18.6 Newly Added by addedAt (ingest time), newest first
     shown = list.slice(0, 80);
     var h = '';
     for (i = 0; i < shown.length; i++) { var s = S[shown[i]]; h += '<button class="srow" data-i="' + shown[i] + '"><b>' + esc(s.t) + '</b><span>' + esc(s.a) + '</span>' + (inQueue(s.id) ? '<em>\u2713 queued</em>' : '') + '</button>'; }
@@ -150,7 +150,7 @@
     else if (m.type === 'queue') { tvOn = true; QS = { idle: !!m.idle, q: Array.isArray(m.q) ? m.q : [], cd: m.cd || 0, known: true }; render(); if (sheetI >= 0) openSheet(sheetI); }
     else if (m.type === 'qres') onRes(m);
   });
-  // phone.js may load after this file (the hosted /kba build loads it after the name page)
+  // phone.js may load after this file (coolest.co/kba loads it after the name page)
   if (window.KTVPhone) send({ type: 'q-get' });
   setTimeout(ensureIndex, 400);   // tiny file: have it ready before the first tap on the tab
 })();

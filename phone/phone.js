@@ -143,7 +143,7 @@
           var blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), x = new XMLHttpRequest();
           x.open('POST', '/api/stt'); x.setRequestHeader('Content-Type', blob.type || 'audio/webm');
           x.onload = function () { done(); try { var r = JSON.parse(x.responseText); if (r.text) { qIn.value = r.text.replace(/[.!?]+$/, ''); sendQ(qIn.value, 'voice', true); } else say('Didn\u2019t catch that \u2014 try again.'); } catch (e) { say('Didn\u2019t catch that \u2014 try again.'); } };
-          x.onerror = function () { done(); say('Couldn\u2019t reach the server for speech recognition.'); };
+          x.onerror = function () { done(); say('Couldn\u2019t reach the Mac mini for speech recognition.'); };
           x.send(blob);
         };
         mr.start(); say('Listening\u2026 say a title or artist (tap again to stop).'); qMic.classList.add('on'); busy = true;

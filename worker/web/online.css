@@ -1,4 +1,4 @@
-/* hosted /kba: song-select World Top 5 panel (LB_PANEL_ENABLED) */
+/* coolest.co/kba: song-select World Top 5 panel (LB_PANEL_ENABLED) */
 #pvCard.kba-lb { display: grid; grid-template-columns: 112px 1fr; column-gap: 16px; row-gap: 0; align-items: start; justify-items: start; padding-top: 16px; }
 #pvCard.kba-lb .pv-art { width: 112px; height: 112px; grid-row: 1 / span 3; border-radius: 16px; }
 #pvCard.kba-lb .pv-title { margin-top: 2px; font-size: 27px; text-align: left; max-height: 60px; }
@@ -87,3 +87,8 @@
 .kon-reelwrap::before, .kon-reelwrap::after { content: ''; position: absolute; left: 0; right: 0; height: 150px; z-index: 1; pointer-events: none; }
 .kon-reelwrap::before { top: 0; background: linear-gradient(#12072cee, #12072c55); }
 .kon-reelwrap::after { bottom: 0; background: linear-gradient(#12072c55, #12072cee); }
+
+/* Portrait phones: keep the 1v1 button from bloating (vh is the long side). Desktop / TV unchanged. */
+@media (orientation: portrait) and (max-width: 700px) {
+  .ks-online { font-size: 3.6vmin; padding: 1.2vmin 3.6vmin; white-space: nowrap; align-self: center; }
+}

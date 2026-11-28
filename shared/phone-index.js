@@ -1,8 +1,8 @@
 /*
  * Phone song index (v13.12): a small, audio-free list the phone page filters client-side (title, artist, categories).
- *   PhoneIndex.build(indexArray, library) -> { v:1, cats:[[id,name],...], songs:[[id,title,artist,[catIdx,...],added],...] }
- * Source of truth is songs/index.json + songs/library.json (the same files the TV reads). No audio, no art.
- * Used by server/index.js (served at /phone/songs-index.json) and by the hosted Worker web build (written to /kba/phone/songs-index.json).
+ *   PhoneIndex.build(indexArray, library) -> { v:1, cats:[[id,name],...], songs:[[id,title,artist,[catIdx,...]],...] }
+ * Source of truth is songs/index.json + songs/library.json (the same files the TV reads). No audio, no art, ~12 KB for 109 songs.
+ * Used by server/index.js (served at /phone/songs-index.json) and by the coolest.co web build (written to /kba/phone/songs-index.json).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();

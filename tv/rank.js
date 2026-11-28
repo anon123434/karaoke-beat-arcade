@@ -1,4 +1,4 @@
-/* v13.16 world leaderboard moments, shared by the Samsung TV app and the hosted web build (ES5, no polling):
+/* v13.16 world leaderboard moments, shared by the Samsung TV app and coolest.co/kba (ES5, no polling):
  *  - rank-up animation after a new personal best (row flies in, climbs past its neighbours, "#7 WORLDWIDE" ticks into place)
  *  - "#N to beat: X pts" nudge when the score does not place
  *  - song select "WORLD TOP 3" (TV; the web build has its own Top 5 panel) + a link to the full leaderboard
@@ -7,7 +7,7 @@
  * snapshot (/api/lb/top) that is fetched at most once per 10 minutes, on song select. Nothing here repeats on a timer. */
 (function () {
   'use strict';
-  var CFG = window.KARAOKE_CONFIG || {}, WEB = !!CFG.web, LB_URL = WEB ? location.host + '/kba/leaderboard' : 'the web leaderboard';
+  var CFG = window.KARAOKE_CONFIG || {}, WEB = !!CFG.web, LB_URL = 'coolest.co/kba/leaderboard';
   var tops = {}, loading = {}, failed = {}, cur = { id: '', kind: 'sing' }, link = null, linkTried = false, panel = null, pre = null, nudgeEl = null, ov = null, ovState = null;
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }

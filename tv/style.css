@@ -319,13 +319,8 @@ body.nobg .bg { background: #0a0320; }
 #game.duet .lane-wrap { left: 740px; width: 1070px; }
 #game.duet .lyrics { left: 740px; right: 110px; }
 #game.duet .note-name { left: 330px; }
-.bt-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.bt-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: 100% 100%; background-repeat: no-repeat; }
 .bt-cv { position: absolute; left: 0; top: 0; will-change: transform; }
-.bt-pulse { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 60px 10px #ff3fa4; border-radius: 26px; }
-.beat-track.streak .bt-pulse { box-shadow: inset 0 0 70px 14px #ffd75e; }
-.bt-pulse.a { animation: btPulseA .35s ease-out; } .bt-pulse.b { animation: btPulseB .35s ease-out; }
-.bt-pulse.big.a, .bt-pulse.big.b { box-shadow: inset 0 0 120px 30px #fff6c0; }
-@keyframes btPulseA { from { opacity: .9; } to { opacity: 0; } } @keyframes btPulseB { from { opacity: .9; } to { opacity: 0; } }
 .bt-line { position: absolute; left: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, #ffffff30, transparent); will-change: transform; }
 .bt-line.down { height: 4px; background: linear-gradient(90deg, transparent, #ffffff60, transparent); }
 .bt-target, .bt-gem, .bt-hold, .bt-spark-w { position: absolute; left: 0; top: 0; will-change: transform; }
@@ -385,10 +380,6 @@ body.nobg .bg { background: #0a0320; }
 #game.jam .jam-help { display: block; }
 #home .hb-ico { display: none; } #home .hbtn { padding: 0 12px; }
 
-.bt-pulse2 { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: 100% 100%; opacity: 0; pointer-events: none; will-change: opacity; }
-.bt-pulse2.a { animation: btP2a .35s ease-out; } .bt-pulse2.b { animation: btP2b .35s ease-out; }
-@keyframes btP2a { from { opacity: .9; } to { opacity: 0; } } @keyframes btP2b { from { opacity: .9; } to { opacity: 0; } }
-
 /* v13.4.2 Duet: thinner pitch lane (250 px) + 5-line lyric list (prev dimmed, current wipe, next 3) */
 .lyric.prev, .lyric.n2, .lyric.n3 { display: none; }
 #game.duet .lane-wrap { height: 250px; }
@@ -402,11 +393,6 @@ body.nobg .bg { background: #0a0320; }
 #game.duet .lyric.n2 { height: 54px; color: #ffffff78; }
 #game.duet .lyric.n3 { height: 52px; color: #ffffff50; }
 #game.duet .lyric.prev, #game.duet .lyric.next { width: -webkit-fit-content; width: fit-content; max-width: 1050px; margin-left: auto; margin-right: auto; }   /* shrink-wrap so fitLyric measures the text, not the 1070 px box */
-
-/* v13.5 streaks: max-tier (x4) highway edge glow, DOM layer animating opacity only */
-.bt-edge { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: 100% 100%; opacity: 0; pointer-events: none; will-change: opacity; transition: opacity .4s; }
-.bt-edge.on { opacity: .85; }   /* static: an infinite opacity animation re-composites the layer every frame */
-@keyframes btEdge { from { opacity: .5; } to { opacity: .95; } }
 
 /* v13.6: feature moment tag (solo / drop) over the highway */
 .solo-tag { position: absolute; z-index: 5; display: none; pointer-events: none; padding: 6px 22px; border-radius: 999px; font-weight: 800; letter-spacing: 6px; font-size: 26px; color: #1a1030; background: linear-gradient(90deg, #ffe36e, #ff8fd8); box-shadow: 0 0 24px rgba(255,200,90,.55); }
@@ -432,6 +418,8 @@ body.nobg .bg { background: #0a0320; }
 .search-empty .se-sub { font-size: 24px; color: #ffffff90; margin-top: 14px; } .search-empty .se-sub b { color: #ffd75e; }
 
 /* v13.7: Record map panel */
+.mode-switch [hidden] { display: none !important; }
+.rec-adm { font-style: normal; font-size: 0.5em; letter-spacing: .12em; padding: 2px 10px; margin-left: 8px; border-radius: 8px; background: #ff4d6d33; color: #ff8fa3; vertical-align: middle; }
 .rec-panel { position: absolute; inset: 0; z-index: 40; display: none; background: rgba(8,3,24,.72); }
 .rec-panel.show { display: block; }
 .rec-box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 1180px; padding: 38px 48px; border-radius: 34px; background: linear-gradient(160deg, #24104acc, #120828ee); border: 2px solid #ffffff22; box-shadow: 0 30px 90px #000a, inset 0 1px 0 #ffffff22; }
@@ -518,11 +506,15 @@ body.nobg .bg { background: #0a0320; }
 .progress .time { color: #c9b8ff; }
 .countdown { background: var(--gold-g); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
-/* Beat highway: real perspective (one GPU transform on the already-composited track layer; gems stay cached sprites) */
+/* Beat highway: jam/record keep the CSS tilt; Beat and Duet use the option C JS-projected GH highway. */
 .beat-track { border-radius: 18px; }
-#game.beatonly:not(.flat) .beat-track { transform: perspective(1500px) rotateX(17deg); transform-origin: 50% 100%; }
-#game.duet:not(.flat) .beat-track { transform: perspective(1300px) rotateX(12deg); transform-origin: 50% 100%; }
+#game.beatonly.jam:not(.flat) .beat-track,
+#game.recording:not(.flat) .beat-track { transform: perspective(1500px) rotateX(17deg); transform-origin: 50% 100%; }
 #game.beatonly .beat-track { left: 450px; width: 1020px; }
+#game.beatonly:not(.jam):not(.recording) .beat-track {
+  left: 40px; top: 250px; width: 1480px; height: 620px;
+  border-radius: 0; transform: none; background: transparent; overflow: hidden;
+}
 #game.beatonly .hud-score, #game.beatonly .hud-fb, #game.beatonly .bt-score { display: none; }
 #game.duet .bt-score { background: var(--glass), var(--glass-bg); border: 1.5px solid var(--glass-bd); }
 .g-panels { display: none; position: absolute; left: 70px; top: 250px; width: 330px; z-index: 6; flex-direction: column; gap: 22px; }
@@ -790,9 +782,10 @@ body.nobg .bg { background: #0a0320; }
 .gsg-h { display: flex; align-items: center; gap: 12px; padding: 14px 20px; font-size: 22px; font-weight: 900; letter-spacing: 4px; color: #c9b8ff; }
 .gsg-h img { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--cyan); }
 .gsg-h b { font-size: 20px; letter-spacing: 1px; padding: 1px 10px; border-radius: 8px; color: #10042a; }
-.gsg-tag { margin-left: auto; font-style: normal; font-size: 26px; letter-spacing: 2px; opacity: 0; }
-.gsg-tag.show { animation: tagPop 1s both; } .gsg-tag.Perfect { color: #ffd75e; text-shadow: 0 0 14px rgba(255,180,46,.9); } .gsg-tag.Great { color: #59ffa8; } .gsg-tag.Good { color: #3ff2ff; } .gsg-tag.Miss { color: #ff6b86; }
+.gsg-tag { margin-left: auto; font-style: normal; font-size: 26px; letter-spacing: 2px; opacity: 0; will-change: transform, opacity; }
+.gsg-tag.show { animation: tagPop 1s both; } .gsg-tag.show2 { animation: tagPop2 1s both; } .gsg-tag.Perfect { color: #ffd75e; text-shadow: 0 0 14px rgba(255,180,46,.9); } .gsg-tag.Great { color: #59ffa8; } .gsg-tag.Good { color: #3ff2ff; } .gsg-tag.Miss { color: #ff6b86; }
 @keyframes tagPop { 0% { opacity: 0; transform: scale(1.6); } 15% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes tagPop2 { 0% { opacity: 0; transform: scale(1.6); } 15% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
 #game.duet .lane-wrap { left: 90px; top: 200px; width: 600px; height: 270px; }
 #game.duet .note-name { left: 90px; top: 160px; }
 #game.duet .lyrics { left: 54px; right: auto; width: 672px; top: 500px; height: 380px; }
@@ -801,13 +794,23 @@ body.nobg .bg { background: #0a0320; }
 #game.duet .lyric.cur.two { padding-top: 8px; }
 #game.duet .lyric.cur.gapline { padding-top: 40px; }
 #game.duet .lyric.prev, #game.duet .lyric.next { max-width: 672px; }
-#game.duet .beat-track { left: 770px; top: 130px; }
+/* v13.18.4: same-aspect 1480×620 box on the right half (1120×469). No CSS perspective —
+   that plus the JS projection squeezed the highway into a thin sliver in Tesla/Duet. */
+#game.duet:not(.jam):not(.recording) .beat-track {
+  left: 770px; top: 190px; width: 1120px; height: 469px;
+  border-radius: 0; transform: none; background: transparent; overflow: hidden;
+}
 #game.duet .hud { left: 770px; right: 80px; }
 #game.duet .hud-fb, #game.duet .hud-score, #game.duet .scoreboard { display: none !important; }
 #game.duet .solo-tag { left: 760px; }
-#game.duet .g-bigcombo { display: block; position: absolute; left: 1400px; width: 480px; top: 300px; text-align: center; opacity: 0; transition: opacity .2s; }
+#game.duet .g-bigcombo { display: none; }   /* combo lives on the highway canvas, same as solo Beat */
 #game.duet .g-bigcombo.on { opacity: 1; }
-.g-bigcombo b { display: block; font-size: 180px; font-weight: 900; line-height: 1; font-style: italic; font-variant-numeric: tabular-nums; background: var(--gold-g); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 #8a3d00) drop-shadow(0 0 26px rgba(255,180,46,.55)); }
+.g-bigcombo b { display: block; font-size: 180px; font-weight: 900; line-height: 1; font-style: italic; font-variant-numeric: tabular-nums; will-change: transform; }
+/* v13.16.4: the gold fill + drop-shadows live on an inner, non-composited <i>: v13.16.3 put the filter on the composited <b>, so the compositor re-ran the
+   26 px blur on EVERY frame while the combo showed (duet no-hit frames 45 -> 29 fps on the TV). Now the shadow is rastered into <b>'s layer once per hit. Pixel-identical. */
+.g-bigcombo b i { display: block; font-style: italic; background: var(--gold-g); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 #8a3d00) drop-shadow(0 0 26px rgba(255,180,46,.55)); }
+/* v13.16.3: the big duet combo (180 px gold-clipped text + two blurred drop-shadows) re-rastered on every frame of its bump animation, i.e. most of the time
+   while the beat player hits notes: duet ran ~28 fps with 130-150 ms frames whenever hits landed (solo Beat: no drop). Own layers = one raster per hit. */
 .g-bigcombo span { display: block; font-size: 70px; font-weight: 900; font-style: italic; letter-spacing: 4px; color: #ffe9a8; text-shadow: 0 0 22px rgba(255,180,46,.8); }
 .g-bigcombo.on.p1 b, .g-bigcombo.on.p2 b { animation: comboBump .18s ease-out; } .g-bigcombo.on.p2 b { animation-name: comboBump2; }
 @keyframes comboBump { from { transform: scale(1.12); } to { transform: none; } } @keyframes comboBump2 { from { transform: scale(1.12); } to { transform: none; } }
@@ -861,7 +864,7 @@ body.nobg .bg { background: #0a0320; }
 .song-list .song-card { content-visibility: auto; contain-intrinsic-size: auto 104px; }
 .song-viewport { contain: layout paint; }
 
-/* v13.10: cloud join link under the QR */
+/* v13.10: coolest.co join link under the QR */
 .qr-url { font-size: 17px; font-weight: 700; color: #3ff2ff; letter-spacing: .02em; margin: 2px 0 8px; white-space: nowrap; }
 .qr-url:empty { display: none; }
 
@@ -900,7 +903,7 @@ body.nobg .bg { background: #0a0320; }
 .ptr-tab.up { top: 10px; } .ptr-tab.down { bottom: 10px; }
 body.ptr .ptr-tab { opacity: .9; visibility: visible; }
 body.ptr .ptr-tab:hover { background: #ff3fa4; }
-body.ptr .song-card, body.ptr .cr-i, body.ptr .hbtn, body.ptr .pm-item, body.ptr .rs-btn, body.ptr #modeSwitch span, body.ptr #searchSlot, body.ptr #playNow { cursor: pointer; }
+body.ptr .song-card, body.ptr .cr-i, body.ptr .hbtn, body.ptr .pm-item, body.ptr .rs-btn, body.ptr #modeSwitch span, body.ptr #searchSlot, body.ptr #playNow, body.ptr #pvPlay { cursor: pointer; }
 body.ptr .cr-i:hover { background: rgba(255,255,255,.14); }
 body.ptr .hbtn:hover, body.ptr .pm-item:hover, body.ptr .rs-btn:hover, body.ptr #modeSwitch span:hover { filter: brightness(1.25); }
 
@@ -962,3 +965,133 @@ body.ptr .hbtn:hover, body.ptr .pm-item:hover, body.ptr .rs-btn:hover, body.ptr 
 @keyframes skLost { 0% { opacity: 0; transform: translateY(-6px); } 14% { opacity: 1; transform: translateY(0); } 70% { opacity: .9; } 100% { opacity: 0; transform: translateY(12px); } }
 @keyframes skSp { 0% { opacity: 0; transform: translate(0,0) scale(.2); } 14% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); } }
 @keyframes skPulse { 0% { transform: scale(1); } 28% { transform: scale(1.12); filter: brightness(1.5); } 100% { transform: scale(1); filter: none; } }
+
+
+/* v13.18.1 (lyrics-restore: no longer applied to beatFocus / turntablism songs that have real lyric lines): hide the glass lyric panel on instrumental / empty-lyric songs
+   so it cannot cover the Beat target row at any aspect ratio. */
+#game.nolyrics .lyrics { display: none !important; }
+
+/* v13.18.1: when Beat mode still shows lyrics, sit the bar fully below the option C
+   target row (hit line y=820, track bottom y=870) and keep it under the highway (z-index). */
+#game.beatonly:not(.nolyrics) .lyrics {
+  top: 892px;   /* lyrics-restore: was 928 (panel bottom 1087 > 1080 = clipped on the TV); 892 keeps it clear of the track bottom (870) and inside the frame */
+  left: 120px;
+  right: 120px;
+  transform: none;
+  transform-origin: 50% 0;
+  padding: 6px 0 8px;
+  z-index: 3;
+}
+#game.beatonly:not(.nolyrics) .lyric.cur { min-height: 0; font-size: 52px; padding: 0 28px; }
+#game.beatonly:not(.nolyrics) .lyric.next { font-size: 32px; margin-top: 4px; min-height: 0; }
+#game.beatonly .beat-track { z-index: 4; }
+
+
+/* v13.18.5: ?hapticsdebug=1 overlay (Tesla-readable on the 1920×1080 stage) */
+.haptics-debug { position: absolute; left: 28px; top: 24px; z-index: 80; width: 680px; max-height: 92%; overflow: auto; padding: 18px 22px 20px; border-radius: 22px; background: rgba(8,2,26,.94); border: 2px solid #3ff2ff; box-shadow: 0 0 28px rgba(63,242,255,.35); color: #fff; font: 700 22px/1.4 Jost, sans-serif; pointer-events: auto; }
+.haptics-debug h3 { margin: 0 0 10px; font-size: 24px; letter-spacing: 3px; color: #8ff7ff; }
+.haptics-debug .hd-pad { margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); word-break: break-word; }
+.haptics-debug .hd-meta { margin: 8px 0; color: #d6fbff; font-size: 20px; }
+.haptics-debug .hd-verdict { margin: 12px 0 14px; padding: 12px 14px; border-radius: 14px; background: rgba(255,63,164,.18); border: 1.5px solid #ff8fd0; font-size: 22px; }
+.haptics-debug .hd-verdict.ok { background: rgba(89,255,168,.16); border-color: #59ffa8; }
+.haptics-debug .hd-test { display: block; width: 100%; height: 64px; border: 0; border-radius: 16px; font: 800 24px Jost, sans-serif; letter-spacing: 1px; color: #10042a; background: linear-gradient(135deg, #3ff2ff, #8b5cff); cursor: pointer; }
+
+/* ===== v13.18.6 phone play (html.ktv-phone / html.ktv-touch are set by the inline script in index.html; TVs and computers never get them) ===== */
+html.ktv-touch #game { touch-action: none; }
+html.ktv-phone, html.ktv-phone body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; touch-action: manipulation; }
+html.ktv-phone #game, html.ktv-phone #touchPad { touch-action: none; }
+/* TV-only items: the Join QR (nobody scans a phone with itself), the controller-only rows and the key-hint line of the pause menu, the "OK = menu" hint */
+html.ktv-phone .g-qr, html.ktv-phone #gQr, html.ktv-phone #game.qron .g-qr { display: none !important; }
+html.ktv-phone .pm-item[data-act="joinqr"], html.ktv-phone .pm-item[data-act="hit"], html.ktv-phone .pm-item[data-act="fps"], html.ktv-phone .pm-hint { display: none !important; }
+/* a touch-sized pause menu: big rows to tap, two columns when the screen is short */
+html.ktv-phone .pm-box { min-width: 760px; }
+html.ktv-phone .pm-title { font-size: 56px; }
+html.ktv-phone .pm-item { font-size: 50px; padding: 22px 34px; margin: 12px 0; border-radius: 24px; min-height: 96px; box-sizing: border-box; line-height: 1.2; white-space: nowrap; }
+html.ktv-phone .pm-item .pm-lr, html.ktv-phone .pm-item small { display: none; }
+html.ktv-phone .pm-item:active { background: rgba(63,242,255,.28); border-color: var(--cyan); }
+/* portrait: the 1920x1080 stage would be a postage stamp, so ask for landscape (and the game pauses itself, see app.js) */
+.phone-rotate { display: none; }
+@media (orientation: portrait) {
+  html.ktv-phone .phone-rotate { display: flex; position: fixed; inset: 0; z-index: 2147483000; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle at 50% 40%, #2a0f5a, #07021c 70%); color: #fff; font-family: "SamsungOne", "Helvetica Neue", Arial, sans-serif; touch-action: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .phone-rotate .pr-ico { font-size: 84px; line-height: 1; color: #3ff2ff; animation: prTurn 2.4s ease-in-out infinite; }
+  .phone-rotate .pr-t { margin-top: 18px; font-size: 26px; font-weight: 800; }
+  .phone-rotate .pr-s { margin-top: 8px; font-size: 16px; color: #ffffffa0; }
+}
+@keyframes prTurn { 0%, 15% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+/* song select on a phone: the "phone mic" QR card and the remote-control hint bar are TV furniture */
+html.ktv-phone .qr-panel, html.ktv-phone .hint-bar { display: none !important; }
+
+/* ===== v13.18.7 phone mic (only exists on phones: the elements are created by tv/mic.js, which only loads when html.ktv-phone) ===== */
+html.ktv-phone #homeRow .mic-btn { flex: 2.5; min-width: 0; border-color: var(--pink); background: linear-gradient(160deg, rgba(255,63,164,.30), rgba(139,92,255,.18)); box-shadow: 0 0 22px rgba(255,63,164,.45); animation: micpulse 1.8s ease-in-out infinite; }
+html.ktv-phone #homeRow .mic-btn.live { border-color: #5dff9c; background: linear-gradient(160deg, rgba(93,255,156,.24), rgba(63,242,255,.10)); box-shadow: 0 0 20px rgba(93,255,156,.40); animation: none; }
+html.ktv-phone #homeRow .mic-btn.req { border-color: var(--cyan); animation: none; }
+html.ktv-phone #homeRow .mic-btn.bad { border-color: #ff5b6e; background: linear-gradient(160deg, rgba(255,91,110,.30), rgba(139,92,255,.10)); box-shadow: 0 0 20px rgba(255,91,110,.45); animation: none; }
+html.ktv-phone #homeRow .mic-btn .hb-txt b { font-size: 22px; white-space: nowrap; }
+@keyframes micpulse { 50% { box-shadow: 0 0 34px rgba(255,63,164,.80); } }
+.mic-chip { display: none; }
+html.ktv-phone #game.sing .mic-chip { display: block; position: absolute; right: 56px; top: 104px; width: 410px; z-index: 7; padding: 6px 16px 6px 14px; border-radius: 22px; background: rgba(10,4,32,.82); border: 3px solid #ffffff30; box-sizing: border-box; color: #fff; cursor: pointer; }
+.mic-chip .mc-row { display: flex; align-items: center; gap: 12px; min-height: 46px; }
+.mic-chip .mc-ico { font-size: 34px; line-height: 1; }
+.mic-chip .mc-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.mic-chip .mc-txt b { font-size: 26px; font-weight: 900; white-space: nowrap; }
+.mic-chip .mc-txt small { font-size: 18px; color: #ffffffb0; white-space: nowrap; }
+.mic-chip .mc-txt small:empty { display: none; }
+.mic-chip .mc-lvl, .mic-chip .mc-note { display: none; }
+.mic-chip .mc-tip { font-size: 17px; line-height: 1.2; color: #ffffffb8; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mic-chip .mc-tip:empty { display: none; }
+.mic-chip.off { border-color: var(--pink); background: linear-gradient(160deg, rgba(255,63,164,.40), rgba(10,4,32,.86)); animation: micpulse 1.8s ease-in-out infinite; }
+.mic-chip.req { border-color: var(--cyan); }
+.mic-chip.bad { border-color: #ff5b6e; background: linear-gradient(160deg, rgba(255,91,110,.40), rgba(10,4,32,.88)); }
+.mic-chip.bad .mc-tip { color: #ffd2d8; }
+.mic-chip.live { border-color: #5dff9c; }
+.mic-chip.live .mc-txt { flex: 0 0 auto; }
+.mic-chip.live .mc-txt b { font-size: 22px; color: #5dff9c; }
+.mic-chip.live .mc-lvl { display: block; flex: 1; height: 16px; border-radius: 8px; background: #ffffff1c; overflow: hidden; }
+.mic-chip.live .mc-lvl i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #5dff9c, #ffe34a 70%, #ff5b6e); }
+.mic-chip.live .mc-note { display: block; min-width: 118px; text-align: right; font-size: 24px; font-weight: 800; color: #ffffff80; white-space: nowrap; }
+html.ktv-phone .pm-box.has-mic .pm-title { font-size: 44px; }
+html.ktv-phone .pm-box.has-mic .pm-item { font-size: 38px; padding: 12px 30px; margin: 5px 0; min-height: 92px; }
+html.ktv-phone .pm-box.has-mic { min-width: 860px; }
+
+/* v13.18.8: keyboard key hints (only painted where a keyboard is likely, see KaraokeKeys.keysLikely) */
+.hint-bar .kk { display: inline-block; margin-left: 7px; min-width: 22px; padding: 0 7px; box-sizing: border-box; text-align: center; font-family: inherit; font-size: 15px; font-weight: 700; line-height: 22px; letter-spacing: .3px;
+  color: #ffffffa6; background: #ffffff12; border: 1px solid #ffffff30; border-bottom-width: 2px; border-radius: 6px; vertical-align: 2px; }
+.hint-bar .kk + .kk { margin-left: 4px; }
+.hint-bar.kk-on { gap: 22px; }
+.hint-bar.kk-on .hb-remote { display: none; }
+
+/* v13.18.8: neon line icons (tv/icons.js) replace the emoji glyphs; colour = the surrounding text colour, soft glow */
+svg.ic { width: 1em; height: 1em; display: inline-block; vertical-align: -.14em; flex-shrink: 0; overflow: visible; -webkit-filter: drop-shadow(0 0 3px currentColor); filter: drop-shadow(0 0 3px currentColor); }
+.ic-cy { color: var(--cyan, #3ff2ff); } .ic-pk { color: #ff6fc0; } .ic-pu { color: #b58cff; }
+.hb-ico svg.ic { width: 1em; height: 1em; }
+.hb-ico { line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.hbtn[data-act="cal"] .hb-ico { color: var(--cyan); } .hbtn[data-act="guide"] .hb-ico { color: #ff6fc0; } .hbtn[data-act="mode"] .hb-ico { color: #b58cff; } .hbtn[data-act="phone"] .hb-ico { color: var(--cyan); }
+.hbtn[data-act="sync"] .hb-ico { color: #ffd75e; } .hbtn[data-act="play"] .hb-ico { color: #ff6fc0; } .hbtn[data-act="search"] .hb-ico { color: #b58cff; } .hbtn[data-act="keys"] .hb-ico { color: var(--cyan); }
+.mode-switch span svg.ic { width: 1.05em; height: 1.05em; margin-right: 7px; vertical-align: -.17em; }
+/* Beat list: Beats playlist vs all Beat-playable songs (no emoji) */
+.beat-list-switch { display: flex; align-items: center; gap: 8px; margin: -2px 6px 10px; padding: 0; flex-shrink: 0; }
+.beat-list-switch[hidden] { display: none !important; }
+.beat-list-switch button { appearance: none; -webkit-appearance: none; font: inherit; cursor: pointer; margin: 0;
+  padding: 6px 16px; border-radius: 12px; font-size: 20px; font-weight: 800; line-height: 1.2; color: #ffffff90;
+  background: var(--glass), var(--glass-bg); border: 2px solid var(--glass-bd); }
+.beat-list-switch button.on { color: #fff; background: linear-gradient(135deg, rgba(255,215,94,.38), rgba(255,63,164,.28));
+  border-color: #ffd75e; box-shadow: 0 0 18px rgba(255,215,94,.35), inset 0 1px 0 rgba(255,255,255,.28); }
+.beat-list-switch button b { font-weight: 800; margin-left: 8px; color: #ffe9a8; font-variant-numeric: tabular-nums; }
+.beat-list-switch button.on b { color: #fff6c8; }
+.beat-list-switch button.mfocus { outline: 3px solid var(--cyan); outline-offset: 2px; box-shadow: 0 0 22px rgba(63,242,255,.55); }
+body.ptr .beat-list-switch button { cursor: pointer; }
+body.ptr .beat-list-switch button:hover { filter: brightness(1.2); }
+
+.mode-switch span[data-k="sing"] svg.ic { color: #ff6fc0; } .mode-switch span[data-k="beat"] svg.ic { color: #ffd75e; } .mode-switch span[data-k="duet"] svg.ic { color: var(--cyan); } .mode-switch span[data-k="jam"] svg.ic { color: #b58cff; }
+.search-bar .sb-ico, .search-slot .sb-ico { color: var(--cyan); display: inline-flex; }
+.pm-item svg.ic { width: 1.05em; height: 1.05em; margin-right: 14px; vertical-align: -.16em; }
+.pm-item[data-act="resume"] svg.ic { color: #5dff9c; } .pm-item[data-act="guide"] svg.ic { color: #ff6fc0; } .pm-item[data-act="joinqr"] svg.ic { color: var(--cyan); } .pm-item[data-act="hit"] svg.ic { color: #b58cff; }
+.pm-item[data-act="sync"] svg.ic { color: #ffd75e; } .pm-item[data-act="restart"] svg.ic { color: var(--cyan); } .pm-item[data-act="quit"] svg.ic { color: #ff7a8e; } .pm-item[data-act="fps"] svg.ic { color: #ffffffb0; }
+.pm-item[data-act="mic"] svg.ic { color: #ff6fc0; } .pm-item[data-act="hp"] svg.ic { color: var(--cyan); }
+.wc-ic svg.ic { width: 28px; height: 28px; }
+.pc-ic svg.ic, .pchip svg.ic { width: 1.05em; height: 1.05em; vertical-align: -.15em; }
+.kp-title svg.ic { color: var(--cyan); vertical-align: -.12em; margin-right: 6px; }
+.mic-chip .mc-ico svg.ic { width: 34px; height: 34px; color: #ff6fc0; }
+.mic-chip.live .mc-ico svg.ic { color: #5dff9c; } .mic-chip.bad .mc-ico svg.ic { color: #ff7a8e; } .mic-chip.req .mc-ico svg.ic { color: var(--cyan); }
+.mic-btn .mic-ico { display: inline-flex; flex-shrink: 0; font-size: 28px; color: #ff6fc0; margin-right: 8px; }
+.mic-btn.live .mic-ico { color: #5dff9c; } .mic-btn.bad .mic-ico { color: #ff7a8e; } .mic-btn.req .mic-ico { color: var(--cyan); }

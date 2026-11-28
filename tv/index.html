@@ -2,39 +2,69 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=1920, height=1080, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=1920, height=1080, initial-scale=1, maximum-scale=1, user-scalable=no" id="ktvVp">
+<script>
+(function () {
+  var ua = navigator.userAgent || '';
+  if (window.tizen || /Tizen|SMART-TV|SmartTV|WebOS|Web0S|NetCast|Tesla|CrKey|AppleTV|AFT[MST]|BRAVIA|VIZIO/i.test(ua)) return;
+  var touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window, coarse = false, ptrCoarse = false;
+  try { coarse = matchMedia('(hover: none)').matches; ptrCoarse = matchMedia('(pointer: coarse)').matches; } catch (e) {}
+  // Phone play (v13.18.6): a touch device that is clearly not a TV or a computer gets the phone layout (html.ktv-phone) -- no tap-to-pause,
+  // one explicit Pause key, no TV-only items (Join QR ...), a rotate prompt in portrait. Any touch device (tablets too) gets html.ktv-touch.
+  // ?phone=1 / ?phone=0 (or localStorage karaoke.phone = 1 / 0) force it on / off (QA).
+  var shortSide = Math.min(screen.width || 0, screen.height || 0), qs = location.search || '', force = /[?&]phone=([01])\b/.exec(qs);
+  if (!force) { try { var lsf = localStorage.getItem('karaoke.phone'); if (lsf === '1' || lsf === '0') force = [0, lsf]; } catch (e) {} }
+  var cookiePlay = /(?:^|;\s*)ktv_play=1(?:;|$)/.test(document.cookie || '');
+  var touchy = touch && (coarse || ptrCoarse);
+  var phonePlay = force ? force[1] === '1' : (touchy && shortSide > 0 && (shortSide <= 600 || (cookiePlay && shortSide <= 900)));
+  var de = document.documentElement;
+  if (phonePlay) { de.classList.add('ktv-phone', 'ktv-touch'); window.KTV_PHONE = true; }
+  else if (touchy) de.classList.add('ktv-touch');   // tablets (and phone=0): TV layout + on-screen pad, but a tap on the stage still never pauses while the pad is up
+  if (window.KTV_PHONE || de.classList.contains('ktv-touch')) window.KTV_TOUCH = true;
+  var phone = /iPhone|iPod|iPad|Android.+Mobile|Windows Phone|BlackBerry|IEMobile|Opera Mini|Mobile.*Firefox/i.test(ua);
+  var tablet = touch && coarse && Math.min(screen.width || 0, screen.height || 0) <= 1366;
+  if (!(phone || tablet)) return;
+  var m = document.getElementById('ktvVp');
+  if (m) m.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+})();
+</script>
 <title>COOLEST! Karaoke Beat Arcade</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=13.18.8-ic">
 </head>
 <body>
+<div id="phoneRotate" class="phone-rotate" aria-live="polite"><div class="pr-box"><div class="pr-ico">&#8635;</div><div class="pr-t">Turn your phone sideways</div><div class="pr-s">Karaoke plays in landscape</div></div></div>
 <div id="stage">
   <div class="bg stage-img"></div><div class="bg stage-shade"></div>
   <div id="busy" class="busy" aria-live="polite"><div class="busy-box"><div class="busy-spin"></div><div class="busy-main"><div id="busyTxt" class="busy-txt"></div><div class="busy-bar"><i id="busyBar"></i></div><div id="busyHint" class="busy-hint"></div><div class="busy-btns"><span id="busyCancel" class="busy-btn">✕ Cancel</span></div></div></div></div>
 
   <div id="recPanel" class="rec-panel"><div class="rec-box">
-    <div class="rec-title"><span class="rec-dot">&#9679;</span> Record map <span id="recSong" class="rec-song"></span></div>
+    <div class="rec-title"><span class="rec-dot">&#9679;</span> Beat mapping <i class="rec-adm">ADMIN</i> <span id="recSong" class="rec-song"></span></div>
     <div id="recStatus" class="rec-status"></div>
     <div id="recRows" class="rec-rows"></div>
     <div class="rec-foot"><b>&#9650;&#9660;</b> choose &middot; <b>&#9664;&#9654;</b> change &middot; <b>OK / &#10005;</b> do it &middot; <b>Back / &#9675;</b> leave</div>
   </div></div>
   <!-- HOME -->
   <section id="home" class="screen active">
-    <header class="brand"><img class="wordmark" src="img/logo.webp" alt="COOLEST! Karaoke Beat Arcade"><div class="tag">Sing it. Hit it. Score it.</div></header>
+    <header class="brand"><img class="wordmark" src="img/logo.webp?v=coolest" alt="COOLEST! Karaoke Beat Arcade"><div class="tag">Sing it. Hit it. Score it.</div></header>
     <div class="ss-title">SONG SELECT<span class="eq"><i></i><i></i><i></i><i></i><i></i></span></div>
     <div id="playerPill" class="player-pill"><img id="ppAv" src="img/av0.webp" alt=""><span id="ppName">Player 1</span><b id="ppPts">0</b><small>PTS</small></div>
     <div class="home-body">
       <nav id="catRail" class="cat-rail"></nav>
       <div class="col-left">
         <div class="label song-label">CHOOSE A SONG <span id="songCount" class="count"></span><span id="playNow" class="play-now" data-kind="sing">Sing</span><span class="press-top"><b>L2</b> <b>R2</b> play style · <b>OK</b> start · <b>▲▼</b> choose · <b>▲</b> at the top = play style</span></div>
-        <div id="modeSwitch" class="mode-switch"><span data-k="sing">&#127908; Sing</span><span data-k="beat">&#129345; Beat</span><span data-k="duet">&#127925; Duet</span><span data-k="jam">&#127926; Jam</span><span data-k="rec">&#9679; Record</span><em id="msDiff" class="ms-diff"></em><i class="ms-hint"><b>L2</b><b>R2</b></i></div>
-        <div class="search-slot" id="searchSlot"><span class="sb-ico">&#128269;</span><span id="searchHint" class="sb-hint"><b>GREEN</b> or <b>R3</b> type &middot; say it on your phone &#127908;</span></div>
+        <div id="modeSwitch" class="mode-switch"><span data-k="sing"><i class="ic" data-ic="mic"></i> Sing</span><span data-k="beat"><i class="ic" data-ic="drum"></i> Beat</span><span data-k="duet"><i class="ic" data-ic="duet"></i> Duet</span><span data-k="jam"><i class="ic" data-ic="notes"></i> Jam</span><span data-k="rec" hidden>&#9679; Beat map</span><em id="msDiff" class="ms-diff"></em><i class="ms-hint"><b>L2</b><b>R2</b></i></div>
+        <div id="beatListSwitch" class="beat-list-switch" hidden role="radiogroup" aria-label="Beat song list">
+          <button type="button" role="radio" data-bl="playlist" class="on" aria-checked="true">Beats <b id="beatListN">0</b></button>
+          <button type="button" role="radio" data-bl="all" aria-checked="false">All songs <b id="beatAllN">0</b></button>
+        </div>
+        <div class="search-slot" id="searchSlot"><span class="sb-ico"><i class="ic" data-ic="search"></i></span><span id="searchHint" class="sb-hint"><b>GREEN</b> or <b>R3</b> type &middot; say it on your phone</span></div>
         <div id="songViewport" class="song-viewport">
           <div id="searchEmpty" class="search-empty"><div class="se-big">No songs match <b id="seQ"></b></div><div class="se-sub">Check the spelling, try part of a word, or switch category (<b>L1</b>/<b>R1</b>). <b>Back</b> clears the search.</div></div>
           <div id="songList" class="song-list">
             <div id="songCard" class="song-card focused">
               <div class="art"><img class="art-img" alt=""><div class="star">★</div></div>
               <div class="meta">
-                <div class="title" id="songTitle">Twinkle, Twinkle, Little Star</div>
+                <div class="title" id="songTitle">4 bit Blues</div>
                 <div class="artist" id="songArtist">Traditional · Piano karaoke</div>
               </div>
               <div class="chips"><span class="chip">0:33</span></div>
@@ -49,13 +79,13 @@
           <div id="ptrUp" class="ptr-tab up">▲</div><div id="ptrDown" class="ptr-tab down">▼</div>
         </div>
         <div class="home-foot" id="homeRow">
-          <div id="calBtn" class="hbtn" data-act="cal"><span class="hb-ico">◎</span><span class="hb-txt"><b>Sync mic</b><small id="calInfo">beep test</small></span></div>
-          <div id="guideBtn" class="hbtn" data-act="guide"><span class="hb-ico">♫</span><span class="hb-txt"><b>Guide</b><small id="guideBtnVal">Full</small></span></div>
-          <div id="modeBtn" class="hbtn" data-act="mode"><span class="hb-ico">⚔</span><span class="hb-txt"><b>Mode</b><small id="modeBtnVal">Party</small></span></div>
-          <div id="phoneBtn" class="hbtn" data-act="phone"><span class="hb-ico">＋</span><span class="hb-txt"><b>Add phone</b><small id="phoneBtnVal">show setup QR</small></span></div>
-          <div id="syncBtn" class="hbtn" data-act="sync"><span class="hb-ico">⏱</span><span class="hb-txt"><b>Beat sync</b><small id="syncBtnVal">tap test</small></span></div>
-          <div id="playBtn" class="hbtn" data-act="play"><span class="hb-ico">🥁</span><span class="hb-txt"><b>Play</b><small id="playBtnVal">Sing</small></span></div>
-          <div id="searchBtn" class="hbtn" data-act="search"><span class="hb-ico">&#128269;</span><span class="hb-txt"><b>Search</b><small>GREEN / R3</small></span></div>
+          <div id="calBtn" class="hbtn" data-act="cal"><span class="hb-ico"><i class="ic" data-ic="target"></i></span><span class="hb-txt"><b>Sync mic</b><small id="calInfo">beep test</small></span></div>
+          <div id="guideBtn" class="hbtn" data-act="guide"><span class="hb-ico"><i class="ic" data-ic="note"></i></span><span class="hb-txt"><b>Guide</b><small id="guideBtnVal">Full</small></span></div>
+          <div id="modeBtn" class="hbtn" data-act="mode"><span class="hb-ico"><i class="ic" data-ic="versus"></i></span><span class="hb-txt"><b>Mode</b><small id="modeBtnVal">Party</small></span></div>
+          <div id="phoneBtn" class="hbtn" data-act="phone"><span class="hb-ico"><i class="ic" data-ic="plus"></i></span><span class="hb-txt"><b>Add phone</b><small id="phoneBtnVal">show setup QR</small></span></div>
+          <div id="syncBtn" class="hbtn" data-act="sync"><span class="hb-ico"><i class="ic" data-ic="timer"></i></span><span class="hb-txt"><b>Beat sync</b><small id="syncBtnVal">tap test</small></span></div>
+          <div id="playBtn" class="hbtn" data-act="play"><span class="hb-ico"><i class="ic" data-ic="drum"></i></span><span class="hb-txt"><b>Play</b><small id="playBtnVal">Sing</small></span></div>
+          <div id="searchBtn" class="hbtn" data-act="search"><span class="hb-ico"><i class="ic" data-ic="search"></i></span><span class="hb-txt"><b>Search</b><small>GREEN / R3</small></span></div>
         </div>
       </div>
       <div class="col-right">
@@ -85,20 +115,20 @@
         </div>
       </div>
     </div>
-    <div class="hint-bar"><span><b class="ps x">&#10005;</b> Select</span><span><b class="ps o">&#9675;</b> Back</span><span><b class="ps t">&#9651;</b> Difficulty</span><span><b class="ps s">&#9633;</b> Favorites</span><span><b>L1</b><b>R1</b> Category</span><span class="sep"></span><span><b>GREEN</b>/<b>R3</b> Search</span><span><b>L2</b><b>R2</b> Mode</span><span class="hb-remote">Remote: <b>&#9664;</b> categories · <b>&#9654;</b> songs · <b>&#9650;</b> top = mode</span></div>
+    <div class="hint-bar"><span data-hk="enter"><b class="ps x">&#10005;</b> Select</span><span data-hk="esc"><b class="ps o">&#9675;</b> Back</span><span data-hk="diff"><b class="ps t">&#9651;</b> Difficulty</span><span data-hk="fav"><b class="ps s">&#9633;</b> Favorites</span><span data-hk="cat"><b>L1</b><b>R1</b> Category</span><span class="sep"></span><span data-hk="search"><b>GREEN</b>/<b>R3</b> Search</span><span data-hk="play"><b>L2</b><b>R2</b> Mode</span><span class="hb-remote">Remote: <b>&#9664;</b> categories · <b>&#9654;</b> songs · <b>&#9650;</b> top = mode</span></div>
     <div id="searchOverlay" class="search-overlay" aria-hidden="true">
       <div class="so-dim"></div>
-      <div id="searchBar" class="search-bar so-panel"><span class="sb-ico">&#128269;</span><input id="searchInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="Search title or artist"><span class="sb-hint"><b>OK</b> keyboard &middot; <b>&#9660;</b> or <b>Back</b> done</span></div>
+      <div id="searchBar" class="search-bar so-panel"><span class="sb-ico"><i class="ic" data-ic="search"></i></span><input id="searchInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="Search title or artist"><span class="sb-hint"><b>OK</b> keyboard &middot; <b>&#9660;</b> or <b>Back</b> done</span></div>
     </div>
   </section>
 
   <!-- GAME -->
   <section id="game" class="screen">
-    <div class="g-logo"><img class="wordmark" src="img/logo.webp" alt="COOLEST! Karaoke Beat Arcade"></div>
+    <div class="g-logo"><img class="wordmark" src="img/logo.webp?v=coolest" alt="COOLEST! Karaoke Beat Arcade"></div>
     <div id="gPill" class="g-pill"></div>
     <div class="g-songbar"><img id="gsArt" src="" alt=""><div class="gs-t"><b id="gsTitle"></b><span id="gsArtist"></span></div><div class="gs-prog"><i id="gsBar"></i></div><span id="gsTime" class="gs-time">0:00 / 0:00</span></div>
     <div class="g-singer"><div class="gsg-h"><img id="gsgAv" src="img/av0.webp" alt=""><span>SINGER</span><b id="gsgP">P1</b><i id="gsgTag" class="gsg-tag"></i></div></div>
-    <div class="g-bigcombo" id="gBigCombo"><b id="gbcN">0</b><span>COMBO!</span></div>
+    <div class="g-bigcombo" id="gBigCombo"><b><i id="gbcN">0</i></b><span>COMBO!</span></div>
     <div class="p-cards" id="pCards"></div>
     <div class="sk-host" id="skSolo"></div>
     <div class="g-qr" id="gQr"><div id="gQrSvg"></div><span>Scan to join</span></div>
@@ -108,7 +138,7 @@
       <div class="gp gp-acc"><small>ACCURACY</small><b id="gpAcc">&ndash;</b><u><s id="gpAccBar"></s></u></div>
     </div>
     <div class="hud">
-      <div class="hud-song"><div class="hud-title">Twinkle, Twinkle, Little Star</div><div class="hud-sub" id="hudPhone">iPhone mic</div><div class="hud-guide" id="hudGuide"></div></div>
+      <div class="hud-song"><div class="hud-title">4 bit Blues</div><div class="hud-sub" id="hudPhone">iPhone mic</div><div class="hud-guide" id="hudGuide"></div></div>
       <div class="hud-fb"><div id="feedback" class="feedback-box"><div class="feedback Perfect">Perfect!</div><div class="feedback Great">Great!</div><div class="feedback Good">Good!</div><div class="feedback Miss">Miss</div></div><div id="combo" class="combo"></div></div>
       <div class="hud-score"><div class="score-label">SCORE</div><div id="score" class="score">0</div></div>
       <div id="scoreboard" class="scoreboard"></div>
@@ -133,14 +163,14 @@
     <div id="pauseMenu" class="pause-menu">
       <div class="pm-box">
         <div class="pm-title">Paused</div>
-        <div class="pm-item" data-act="resume">▶ Resume</div>
-        <div class="pm-item" data-act="guide">♫ Guide vocals: <span id="pmGuide">Low</span></div>
-        <div class="pm-item" data-act="joinqr">▦ Join QR on screen: <span id="pmJoinQr">On</span></div>
-        <div class="pm-item" data-act="hit">📳 Rumble: <span id="pmHit">Normal</span></div>
-        <div class="pm-item" data-act="sync">⏱ Beat sync: <span id="pmSync">0 ms</span> <small class="pm-lr">◀ earlier · later ▶</small></div>
-        <div class="pm-item" data-act="restart">↺ Restart song</div>
-        <div class="pm-item" data-act="quit">⏏ Quit to songs</div>
-        <div class="pm-item small" data-act="fps">FPS meter</div>
+        <div class="pm-item" data-act="resume"><i class="ic" data-ic="play"></i> Resume</div>
+        <div class="pm-item" data-act="guide"><i class="ic" data-ic="note"></i> Guide vocals: <span id="pmGuide">Low</span></div>
+        <div class="pm-item" data-act="joinqr"><i class="ic" data-ic="qr"></i> Join QR on screen: <span id="pmJoinQr">On</span></div>
+        <div class="pm-item" data-act="hit"><i class="ic" data-ic="rumble"></i> Rumble: <span id="pmHit">Normal</span></div>
+        <div class="pm-item" data-act="sync"><i class="ic" data-ic="timer"></i> Beat sync: <span id="pmSync">0 ms</span> <small class="pm-lr">◀ earlier · later ▶</small></div>
+        <div class="pm-item" data-act="restart"><i class="ic" data-ic="restart"></i> Restart song</div>
+        <div class="pm-item" data-act="quit"><i class="ic" data-ic="quit"></i> Quit to songs</div>
+        <div class="pm-item small" data-act="fps"><i class="ic" data-ic="fps"></i> FPS meter</div>
         <div class="pm-hint"><b>▲▼</b> choose · <b>OK</b> select · <b>BACK</b> resume</div>
       </div>
     </div>
@@ -148,7 +178,7 @@
 
   <!-- CALIBRATION -->
   <section id="calib" class="screen">
-    <img class="wordmark" src="img/logo.webp" alt="COOLEST! Karaoke Beat Arcade">
+    <img class="wordmark" src="img/logo.webp?v=coolest" alt="COOLEST! Karaoke Beat Arcade">
     <div class="cal-box">
       <div class="label">MIC SYNC</div>
       <div id="calTitle" class="cal-title">Hold your iPhone where you'll sing — stay quiet</div>
@@ -160,7 +190,7 @@
 
   <!-- BEAT SYNC: tap test (audio clicks, then picture flashes) -->
   <section id="sync" class="screen">
-    <img class="wordmark" src="img/logo.webp" alt="COOLEST! Karaoke Beat Arcade">
+    <img class="wordmark" src="img/logo.webp?v=coolest" alt="COOLEST! Karaoke Beat Arcade">
     <div class="sync-box">
       <div class="label">BEAT SYNC</div>
       <div id="syncTitle" class="cal-title">Press ✕ on every click you hear</div>
@@ -175,7 +205,7 @@
   <section id="results" class="screen">
     <div class="rs-fx" id="rsFx"><div class="rs-beam b1"></div><div class="rs-beam b2"></div><div class="rs-beam b3"></div><div class="rs-beam b4"></div><div id="rsConfetti" class="rs-confetti"></div><svg class="rs-crowd" viewBox="0 0 1920 260" preserveAspectRatio="none"><path id="rsCrowdPath" d=""/></svg></div>
     <div class="rs-head">
-      <div class="brand"><img class="wordmark" src="img/logo.webp" alt="COOLEST! Karaoke Beat Arcade"></div>
+      <div class="brand"><img class="wordmark" src="img/logo.webp?v=coolest" alt="COOLEST! Karaoke Beat Arcade"></div>
       <div class="rs-title"><div id="rsTitle" class="rs-big">RESULTS</div><div id="mrSub" class="rs-sub"></div></div>
       <div class="eq rs-eq"><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -187,9 +217,9 @@
       </div>
       <div class="win-card glass-card">
         <div class="wc-l">FINAL SCORE</div><div id="winScore" class="wc-score">0</div>
-        <div class="wc-row"><span class="wc-ic pitch">&#9835;</span><span>Pitch Accuracy</span><b id="winPitch">–</b></div>
+        <div class="wc-row"><span class="wc-ic pitch"><i class="ic" data-ic="note"></i></span><span>Pitch Accuracy</span><b id="winPitch">–</b></div>
         <div class="wc-row"><span class="wc-ic rhythm">&#9673;</span><span>Rhythm Accuracy</span><b id="winRhythm">–</b></div>
-        <div class="wc-row"><span class="wc-ic combo">&#9889;</span><span>Max Combo</span><b id="winCombo">–</b></div>
+        <div class="wc-row"><span class="wc-ic combo"><i class="ic" data-ic="bolt"></i></span><span>Max Combo</span><b id="winCombo">–</b></div>
       </div>
       <div class="win-skip">Press <b>&#10005;</b> / <b>OK</b> for the full table</div>
     </div>
@@ -209,9 +239,9 @@
       <div class="res-right">
         <div class="glass-card score-card"><div class="label">SCORE</div><div id="finalScore" class="final">0</div></div>
         <div class="glass-card stat-card">
-          <div class="wc-row"><span class="wc-ic pitch">&#9835;</span><span>Pitch</span><i class="st-bar"><u id="sPitchBar"></u></i><b id="sPitch">–</b></div>
+          <div class="wc-row"><span class="wc-ic pitch"><i class="ic" data-ic="note"></i></span><span>Pitch</span><i class="st-bar"><u id="sPitchBar"></u></i><b id="sPitch">–</b></div>
           <div class="wc-row"><span class="wc-ic rhythm">&#9673;</span><span>Rhythm</span><i class="st-bar"><u id="sRhythmBar"></u></i><b id="sRhythm">–</b></div>
-          <div class="wc-row"><span class="wc-ic combo">&#9889;</span><span>Max Combo</span><i class="st-bar none"></i><b id="sCombo">–</b></div>
+          <div class="wc-row"><span class="wc-ic combo"><i class="ic" data-ic="bolt"></i></span><span>Max Combo</span><i class="st-bar none"></i><b id="sCombo">–</b></div>
         </div>
         <div class="counts">
           <div class="cnt perfect"><b id="cPerfect">0</b><span>Perfect</span></div>
@@ -229,15 +259,18 @@
 <audio id="audio" preload="auto"></audio>
 <audio id="guide" preload="auto"></audio>
 <script src="$WEBAPIS/webapis/webapis.js"></script>
-<script src="config.js"></script>
-<script src="shared/scoring.js"></script>
-<script src="shared/song-source.js"></script>
-<script src="shared/search.js"></script>
-<script src="engine.js"></script>
-<script src="lane.js"></script>
-<script src="beat.js"></script>
-<script src="rank.js"></script>
-<script src="app.js"></script>
-<script src="queue.js"></script>
+<script src="config.js?v=13.18.5"></script>
+<script src="shared/scoring.js?v=13.18.5"></script>
+<script src="shared/song-source.js?v=13.18.5"></script>
+<script src="shared/search.js?v=13.18.5"></script>
+<script src="engine.js?v=13.18.5"></script>
+<script src="lane.js?v=13.18.5"></script>
+<script src="beat.js?v=13.18.5-in2"></script>
+<script src="rank.js?v=13.18.5"></script>
+<script src="icons.js?v=13.18.8-ic"></script>
+<script src="app.js?v=13.18.8-ic"></script>
+<script src="queue.js?v=13.18.5"></script>
+<script src="touch.js?v=13.18.8-ic"></script>
+<script src="keys.js?v=13.18.8-ic"></script>
 </body>
 </html>

@@ -19,9 +19,16 @@ const must = (file, from, to, all) => {
 };
 // patches the TV repo may already contain (v13.9.1+ ships the COOLEST! logo itself): apply if the old text is still there
 const maybe = (file, from, to, all) => { const f = dst(file); const s = fs.readFileSync(f, 'utf8'); if (s.includes(from)) must(file, from, to, all); else console.log('already in source, skipped:', file, from.slice(0, 50)); };
+const once = (file, from, to, all) => { const f = dst(file); const s = fs.readFileSync(f, 'utf8'); if (s.includes(to)) { console.log('already in source, skipped:', file, to.slice(0, 50)); return; } must(file, from, to, all); };
 // --- TV app ---
 fs.writeFileSync(dst('tv/config.js'), fs.readFileSync(path.join(import.meta.dirname, 'web/config.js'), 'utf8'));
-must('tv/index.html', '<script src="config.js"></script>', '<script src="config.js"></script>\n<script src="../web/tv-web.js"></script>');
+// Cache-bust query strings (e.g. config.js?v=13.18.5) are allowed on the TV sources.
+{
+  const html = fs.readFileSync(dst('tv/index.html'), 'utf8');
+  const cfg = html.match(/<script src="config\.js[^"]*"><\/script>/);
+  if (!cfg) throw new Error('patch miss in tv/index.html: script src="config.js"');
+  must('tv/index.html', cfg[0], cfg[0] + '\n<script src="../web/tv-web.js"></script>');
+}
 must('tv/index.html', '<script src="$WEBAPIS/webapis/webapis.js"></script>\n', '');
 must('tv/index.html', '<head>', '<head>\n<meta name="robots" content="noindex, nofollow">\n<link rel="stylesheet" href="../web/tv-web.css">');
 must('tv/index.html', 'Scan with the iPhone Camera', 'Scan with your phone camera');
@@ -38,7 +45,7 @@ maybe('tv/config.xml', '<name>KaraokeTV</name>', '<name>COOLEST! Karaoke Beat Ar
 maybe('tv/index.html', "trust the KaraokeTV certificate, then the mic QR", "scan the QR with your phone camera");
 must('tv/app.js', "'/api/session'", "'/api/session?s=' + encodeURIComponent(window.KTV_ROOM || '')");
 must('tv/app.js', "'/ws?role=tv'", "'/ws?role=tv&s=' + encodeURIComponent(window.KTV_ROOM || '')");
-must('tv/app.js', "Local server offline.<br>Start it: npm start", "Reconnecting\u2026");
+must('tv/app.js', "Local server offline.<br>Start it: npm start", "Reconnecting to coolest.co\u2026");
 // v13.16: the TV source now builds the leaderboard pack itself (function kbaPack); the web patches below only apply to an older source
 const nativePack = fs.readFileSync(dst('tv/app.js'), 'utf8').includes('function kbaPack(');
 if (!nativePack) must('tv/app.js', "  function grade(v) { return v >= 90 ? 'S' : v >= 75 ? 'A' : v >= 60 ? 'B' : v >= 40 ? 'C' : 'D'; }\n",
@@ -54,12 +61,12 @@ if (!nativePack) must('tv/app.js', "    var scores = {}; rows.forEach(function (
 // --- online 1v1 + song-select World Top 5 (web only; inert unless the Worker flags ONLINE_ENABLED / LB_PANEL_ENABLED are "1") ---
 must('tv/index.html', '<script src="../web/tv-web.js"></script>', '<script src="../web/tv-web.js"></script>\n<script src="../web/lb-panel.js"></script>\n<script src="../web/online.js"></script>');
 must('tv/index.html', '<link rel="stylesheet" href="../web/tv-web.css">', '<link rel="stylesheet" href="../web/tv-web.css">\n<link rel="stylesheet" href="../web/online.css">');
-must('tv/app.js', "' <small>\\u25b3 difficulty</small>';\n  }", "' <small>\\u25b3 difficulty</small>';\n    if (window.KBA_LB) try { KBA_LB.song(song.id, playKind()); } catch (e) {}\n  }");
-must('tv/app.js', "    if (md !== 'party' && slots.length < 2) md = 'party';\n", "    if (md !== 'party' && slots.length < 2) md = 'party';\n    if (window.KBA_ON && KBA_ON.active) { slots = [KBA_ON.slot(all)]; md = 'party'; }   // online 1v1: this screen's singer only\n");
-must('tv/app.js', ": playKind();\n    if (kind === 'rec' && !REC.active)", ": (window.KBA_ON && KBA_ON.active ? 'sing' : playKind());\n    if (kind === 'rec' && !REC.active)");
-must('tv/app.js', "  function startGame() {\n    if (!song) return;\n", "  function startGame() {\n    if (!song) return;\n    if (window.KBA_ON && KBA_ON.pickStart && KBA_ON.pickStart(song.id)) return;   // online: PLAY picks the challenge song\n");
-must('tv/app.js', "    var r = scorer.finish();\n", "    var r = scorer.finish();\n    if (window.KBA_ON && KBA_ON.active) try { KBA_ON.finished({ score: r.score, combo: r.maxCombo, acc: accPct(r.counts) }); } catch (e) {}\n");
-must('tv/app.js', "  window.KaraokeTVDebug = {", "  window.KaraokeTVOnline = {\n    pick: function (id) { for (var i = 0; i < songs.length; i++) if (songs[i] && songs[i].id === id) { if (screen !== 'home') goHome(); selectSong(i); pvStop(); if (audio.mode === 'webaudio' && audio.preload) audio.preload(song.audioUrl, ''); return true; } return false; },\n    ready: function () { return !!song && (audio.mode !== 'webaudio' || !audio.ready || audio.ready(song.audioUrl)); },\n    start: function () { startGame(); },\n    live: function () { return screen === 'game' && scorer ? { score: scorer.liveScore(), combo: scorer.combo || 0, t: +clock().toFixed(2) } : null; },\n    screen: function () { return screen; }, song: function () { return song && song.id; }, players: function () { return PLAYERS; },\n    home: function () { if (screen !== 'home') goHome(); }\n  };\n  window.KaraokeTVDebug = {");
+maybe('tv/app.js', "' <small>\\u25b3 difficulty</small>';\n  }", "' <small>\\u25b3 difficulty</small>';\n    if (window.KBA_LB) try { KBA_LB.song(song.id, playKind()); } catch (e) {}\n  }");
+once('tv/app.js', "    if (md !== 'party' && slots.length < 2) md = 'party';\n", "    if (md !== 'party' && slots.length < 2) md = 'party';\n    if (window.KBA_ON && KBA_ON.active) { slots = [KBA_ON.slot(all)]; md = 'party'; }   // online 1v1: this screen's singer only\n");
+once('tv/app.js', ": playKind();\n    if (kind === 'rec' && !REC.active)", ": (window.KBA_ON && KBA_ON.active ? 'sing' : playKind());\n    if (kind === 'rec' && !REC.active)");
+once('tv/app.js', "  function startGame() {\n    if (!song) return;\n", "  function startGame() {\n    if (!song) return;\n    if (window.KBA_ON && KBA_ON.pickStart && KBA_ON.pickStart(song.id)) return;   // online: PLAY picks the challenge song\n");
+once('tv/app.js', "    var r = scorer.finish();\n", "    var r = scorer.finish();\n    if (window.KBA_ON && KBA_ON.active) try { KBA_ON.finished({ score: r.score, combo: r.maxCombo, acc: accPct(r.counts) }); } catch (e) {}\n");
+once('tv/app.js', "  window.KaraokeTVDebug = {", "  window.KaraokeTVOnline = {\n    pick: function (id) { for (var i = 0; i < songs.length; i++) if (songs[i] && songs[i].id === id) { if (screen !== 'home') goHome(); selectSong(i); pvStop(); if (audio.mode === 'webaudio' && audio.preload) audio.preload(song.audioUrl, ''); return true; } return false; },\n    ready: function () { return !!song && (audio.mode !== 'webaudio' || !audio.ready || audio.ready(song.audioUrl)); },\n    start: function () { startGame(); },\n    live: function () { return screen === 'game' && scorer ? { score: scorer.liveScore(), combo: scorer.combo || 0, t: +clock().toFixed(2) } : null; },\n    screen: function () { return screen; }, song: function () { return song && song.id; }, players: function () { return PLAYERS; },\n    home: function () { if (screen !== 'home') goHome(); }\n  };\n  window.KaraokeTVDebug = {");
 // --- phone page ---
 must('phone/index.html', '<script src="/shared/yin.js"></script>', `<script src="${BASE}/shared/yin.js"></script>`);
 must('phone/index.html', '<script src="/shared/autotune.js"></script>', `<script src="${BASE}/shared/autotune.js"></script>`);

@@ -18,6 +18,12 @@
     { sym: 'L1', name: 'Pad (hold)', short: 'Pad', col: '#7f8cff', btn: [4, 6], snd: 'pad' },
     { sym: 'R1', name: 'Accent', short: 'Acc', col: '#ffe36e', btn: [5, 7], snd: 'accent' }
   ];
+  // motif charts (song.chart.motif, tools/motif.py): taps on X O Square Triangle L2 R2, the D-pad only holds
+  var MOTIF_SYM = { 8: 'L2', 9: 'R2' };   // motif songs only: the shoulder gems read L2 / R2 (L1 / R1 still hit them)
+  // Keyboard play (tv/keys.js, by omnepath): `lab` = the bound key's name for a lane (4th/5th sprite arg), null = controller / remote symbols.
+  function laneSym(lane, mot, lab) { return lab || (mot && MOTIF_SYM[lane]) || LANES[lane].sym; }
+  function symFont(sym) { var n = String(sym).length; return n <= 1 ? 1 : n === 2 ? 0.8 : 0.55; }   // key labels can be longer than one glyph ('Space', 'PgUp')
+  var MOTIF_NAMES = { 0: 'X', 1: 'O', 2: 'Square', 3: 'Triangle', 4: 'Hold \u25b2', 5: 'Hold \u25bc', 6: 'Hold \u25c0', 7: 'Hold \u25b6', 8: 'L2', 9: 'R2' };
   var PAD_COLS = [8, 6, 4, 5, 7, 2, 3, 0, 1, 9], REMOTE_COLS = [2, 3, 0, 1];
   var YOFF = { 8: -64, 9: -64, 4: -30, 3: -30, 5: 30, 0: 30 };
   var DIFF = {
@@ -147,7 +153,21 @@
     if (song.__range) out = out.filter(function (p) { return p.t >= song.__range[0] && p.t < song.__range[1]; });
     return out;
   }
+  // v13.17 motif charts: pre-shaped per difficulty by tools/motif.py ([t, lane, holdDur, motifIdx]); played as written.
+  // Remote (4 arrows) keeps the face-button taps only. A Pro map (song.custom) still wins: chart() checks it first.
+  function motifChart(song, diff, input) {
+    var M = song.chart && song.chart.motif, L = M && M.diff && (M.diff[diff] || M.diff.normal);
+    if (!L || L.length < 8) return null;   // short catalog songs (e.g. Amazing Grace) still play their motif chart
+    var start = 2.0, end = (song.duration || 1e9) - 0.5, out = [];
+    for (var i = 0; i < L.length; i++) {
+      var e = L[i]; if (e[0] < start || e[0] > end) continue;
+      if (input !== 'pad' && (e[1] > 3 || e[2] > 0)) continue;
+      out.push({ t: e[0], lane: e[1], dur: e[2] || 0, midi: 0, motif: e[3] >= 0 ? e[3] + 1 : 0 });
+    }
+    return out;
+  }
   function chartAuto(song, diff, input) {
+    var mc = motifChart(song, diff, input); if (mc) return mc;
     var d = DIFF[diff] || DIFF.normal, allow = {}, out = [];
     (input === 'pad' ? d.pad : d.remote).forEach(function (l) { allow[l] = 1; });
     var ev = song.chart && song.chart.ev ? song.chart.ev : null;
@@ -207,8 +227,9 @@
   function orb(g, cx, cy, r, col, shoulder) {
     g.beginPath(); if (shoulder) roundRect(g, cx - r * 1.05, cy - r * 0.62, r * 2.1, r * 1.24, r * 0.5); else g.arc(cx, cy, r, 0, Math.PI * 2);
   }
-  function gemSprite(lane, gs, trail) {
-    var key = 'g' + lane + ':' + gs + ':' + trail; if (spriteCache[key]) return spriteCache[key];
+  function gemSprite(lane, gs, trail, mot, lab) {
+    var key = 'g' + lane + ':' + gs + ':' + trail + (mot ? 'm' : '') + (lab ? '|' + lab : ''); if (spriteCache[key]) return spriteCache[key];
+    var sym = laneSym(lane, mot, lab);
     var L = LANES[lane], pad = 22, w = gs + pad * 2, h = gs + trail + pad * 2, c = cv(w, h), g = c.getContext('2d');
     var cx = w / 2, cy = trail + pad + gs / 2, r = gs / 2, shoulder = lane >= 8;
     var tg = g.createLinearGradient(0, pad, 0, cy); tg.addColorStop(0, 'rgba(0,0,0,0)'); tg.addColorStop(1, L.col + '66');
@@ -224,12 +245,13 @@
     g.beginPath(); g.ellipse ? g.ellipse(cx - r * 0.1, cy - r * 0.5, r * 0.6, r * 0.24, -0.15, 0, Math.PI * 2) : g.arc(cx, cy - r * 0.45, r * 0.3, 0, Math.PI * 2);
     var gl = g.createLinearGradient(0, cy - r * 0.75, 0, cy - r * 0.25); gl.addColorStop(0, 'rgba(255,255,255,.75)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gl; g.fill();                                                                     // gloss
-    g.fillStyle = '#fff'; g.font = '900 ' + Math.round(gs * (shoulder ? 0.42 : 0.5)) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = shade(L.col, 0.3); g.shadowBlur = 6; g.fillText(L.sym, cx, cy + 1); g.shadowBlur = 0;
+    g.fillStyle = '#fff'; g.font = '900 ' + Math.round(gs * (shoulder ? 0.42 : 0.5) * symFont(sym)) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = shade(L.col, 0.3); g.shadowBlur = 6; g.fillText(sym, cx, cy + 1); g.shadowBlur = 0;
     return (spriteCache[key] = { c: c, w: w, h: h, ox: cx, oy: cy });
   }
-  function ringSprite(lane, gs) {
-    var key = 'r' + lane + ':' + gs; if (spriteCache[key]) return spriteCache[key];
+  function ringSprite(lane, gs, mot, lab) {
+    var key = 'r' + lane + ':' + gs + (mot ? 'm' : '') + (lab ? '|' + lab : ''); if (spriteCache[key]) return spriteCache[key];
+    var sym = laneSym(lane, mot, lab);
     var L = LANES[lane], pad = 22, w = gs + pad * 2, c = cv(w, w), g = c.getContext('2d'), cx = w / 2, r = gs / 2, sh = lane >= 8;
     var halo = g.createRadialGradient(cx, cx, r * 0.6, cx, cx, r + pad); halo.addColorStop(0, L.col + '55'); halo.addColorStop(0.55, L.col + '22'); halo.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = halo; g.fillRect(0, 0, w, w);
@@ -237,7 +259,7 @@
     g.fillStyle = inner; g.fill();
     g.shadowColor = L.col; g.shadowBlur = 14; g.lineWidth = 5; g.strokeStyle = L.col; g.stroke(); g.shadowBlur = 0;
     g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,255,255,.7)'; orb(g, cx, cx, r - 2, L.col, sh); g.stroke();
-    g.fillStyle = L.col; g.font = '900 ' + Math.round(gs * 0.42) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = L.col; g.shadowBlur = 8; g.fillText(L.sym, cx, cx + 1); g.shadowBlur = 0;
+    g.fillStyle = L.col; g.font = '900 ' + Math.round(gs * 0.42 * symFont(sym)) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = L.col; g.shadowBlur = 8; g.fillText(sym, cx, cx + 1); g.shadowBlur = 0;
     return (spriteCache[key] = { c: c, w: w });
   }
   function glowSprite(size, col) {
@@ -253,9 +275,9 @@
     g.lineWidth = 2; g.strokeStyle = '#fff'; g.beginPath(); g.arc(r, r, r - 10, 0, Math.PI * 2); g.stroke();
     return (spriteCache[key] = c);
   }
-  function ringHotSprite(lane, gs) {   // target ring brightened once (replaces per-frame 'lighter' compositing)
-    var key = 'rh' + lane + ':' + gs; if (spriteCache[key]) return spriteCache[key];
-    var base = ringSprite(lane, gs), c = cv(base.w, base.w), g = c.getContext('2d');
+  function ringHotSprite(lane, gs, mot, lab) {   // target ring brightened once (replaces per-frame 'lighter' compositing)
+    var key = 'rh' + lane + ':' + gs + (mot ? 'm' : '') + (lab ? '|' + lab : ''); if (spriteCache[key]) return spriteCache[key];
+    var base = ringSprite(lane, gs, mot, lab), c = cv(base.w, base.w), g = c.getContext('2d');
     g.drawImage(base.c, 0, 0); g.globalCompositeOperation = 'lighter'; g.drawImage(base.c, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.35; g.fillStyle = '#fff'; g.fillRect(0, 0, base.w, base.w);
     return (spriteCache[key] = { c: c, w: base.w });
   }
@@ -263,15 +285,6 @@
     var key = 'd' + col; if (spriteCache[key]) return spriteCache[key];
     var c = cv(24, 24), g = c.getContext('2d'), gr = g.createRadialGradient(12, 12, 0, 12, 12, 12);
     gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 24, 24); return (spriteCache[key] = c);
-  }
-  function vignetteSprite(W, H, col, k) {   // streak / combo pulse: edge glow, quarter resolution, scaled up when drawn
-    var key = 'v' + W + 'x' + H + col + k; if (spriteCache[key]) return spriteCache[key];
-    var w = Math.round(W / 4), h = Math.round(H / 4), c = cv(w, h), g = c.getContext('2d'), e = k / 4;
-    [['x', 0], ['x', 1], ['y', 0], ['y', 1]].forEach(function (s) {
-      var gr = s[0] === 'x' ? g.createLinearGradient(s[1] ? w : 0, 0, s[1] ? w - e : e, 0) : g.createLinearGradient(0, s[1] ? h : 0, 0, s[1] ? h - e : e);
-      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    });
-    return (spriteCache[key] = c);
   }
   function textSprite(txt, size, col, glow) {   // judge / combo / banner words: rendered once, drawn with drawImage
     var key = 't' + txt + size + col + glow; if (spriteCache[key]) return spriteCache[key];
@@ -322,6 +335,7 @@
     this.offset = opts.offsetMs != null ? opts.offsetMs / 1000 : 0;
     this.onJudge = opts.onJudge || function () {};
     this.rec = opts.rec || null;   // v13.7 Record map: { notes: [{t,lane,dur}], ghost: [{t,lane,dur}] } drawn, never judged
+    this.hwy = !this.jam && !this.rec;   // option C: JS-projected GH highway (Beat and Duet; jam/record stay flat)
     this.prompts = this.jam || this.rec ? [] : chart(song, this.diff, this.input).map(function (p) { return { t: p.t, lane: p.lane, dur: p.dur, midi: p.midi, r: null, el: null, body: null, hold: 0 }; });
     this.units = 0; var self = this; this.prompts.forEach(function (p) { self.units += p.dur ? 2 : 1; });
     this.next = 0; this.counts = { Perfect: 0, Great: 0, Good: 0, Miss: 0 }; this.combo = 0; this.maxCombo = 0; this.pts = 0; this.judged = 0;
@@ -334,16 +348,270 @@
     (ev || []).forEach(function (e) { if (e[5]) { var m = e[5]; cnt[m] = (cnt[m] || 0) + 1; if (cnt[m] > bc) { bc = cnt[m]; best = m; } } });
     while (best > 47) best -= 12; while (best < 33) best += 12; return best;
   }
-  Beat.chart = chart; Beat.chartAuto = chartAuto; Beat.LANES = LANES; Beat.WIN = WIN; Beat.DIFF = DIFF;
+  Beat.chart = chart; Beat.chartAuto = chartAuto; Beat.motifChart = motifChart; Beat.MOTIF_NAMES = MOTIF_NAMES; Beat.LANES = LANES; Beat.WIN = WIN; Beat.DIFF = DIFF;
   Beat.padLane = function (btn) { for (var l = 0; l < LANES.length; l++) if (LANES[l].btn.indexOf(btn) >= 0) return l; return -1; };
+  // ---------- option C highway (visual only; judging stays time-based) ----------
+  var HWY = {
+    W: 1480, H: 620,
+    CX: 920, HITY: 570, YFAR: 42, HW: 520,
+    fxFar: 0.60, minS: 0.64, hitS: 1.06, yPow: 0.70,
+    FADE: 0.4, DMIN: -0.07,
+    LOOK: { easy: 3.4, normal: 3.0, hard: 2.6 },
+    judgeX: 210, judgeY: 268, comboY: 358, meterX: 62, meterY: 188,
+    BUCKETS: [1.06, 0.95, 0.85, 0.75, 0.68, 0.64]
+  };
+  function hwyRgba(hex, a) {
+    var n = parseInt(String(hex).slice(1), 16);
+    return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function hwyTint(hex, k) {
+    var n = parseInt(String(hex).slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return 'rgb(' + Math.round(r + (255 - r) * k) + ',' + Math.round(g + (255 - g) * k) + ',' + Math.round(b + (255 - b) * k) + ')';
+  }
+  function hwyFade(d, look) { return d <= look ? 1 : Math.max(0, 1 - (d - look) / HWY.FADE); }
+  function hwyLaneU(cols, pad) {
+    var out = {}, i, k, n = cols.length;
+    if (!pad) {
+      var U = [-1, -0.5, 0, 0.5, 1];
+      for (i = 0; i < n; i++) out[cols[i]] = (U[i] + U[i + 1]) / 2;
+      return out;
+    }
+    var gapW = 0.8, total = n + gapW;
+    for (i = 0; i < n; i++) { k = i + (i >= 5 ? gapW : 0) + 0.5; out[cols[i]] = -1 + 2 * k / total; }
+    return out;
+  }
+  Beat.prototype.look = function () { return HWY.LOOK[this.diff] || 3; };
+  Beat.prototype.proj = function (u, d) {
+    var look = this.look(), far = look + HWY.FADE, fx, y, uy;
+    fx = 1 - (1 - HWY.fxFar) * Math.max(0, Math.min(1, d / look));
+    if (d <= 0) y = HWY.HITY - d * 140;
+    else { uy = Math.max(0, Math.min(1, d / far)); y = HWY.HITY - (HWY.HITY - HWY.YFAR) * Math.pow(uy, HWY.yPow); }
+    return { x: HWY.CX + u * HWY.HW * fx, y: y, fx: fx };
+  };
+  Beat.prototype.sizeS = function (d) {
+    var t = Math.max(0, Math.min(1, d / this.look()));
+    return HWY.hitS - (HWY.hitS - HWY.minS) * Math.pow(t, 0.75);
+  };
+  // Pre-rendered GH disc (3D bevel, gloss, symbol). No baked trail — trails are drawn along the lane.
+  function ghGemSprite(lane, rad, mot, lab) {
+    var key = 'ghg' + lane + ':' + rad + (mot ? 'm' : '') + (lab ? '|' + lab : ''); if (spriteCache[key]) return spriteCache[key];
+    var L = LANES[lane], sym = laneSym(lane, mot, lab);
+    var squash = 0.62, ry = rad * squash, th = Math.max(5, rad * 0.28), pad = Math.round(rad * 0.85);
+    var w = Math.ceil((rad + pad) * 2), h = Math.ceil((ry + th + pad) * 2);
+    var c = cv(w, h), g = c.getContext('2d'), cx = w / 2, cy = pad + ry;
+    var col = L.col;
+    var gl = g.createRadialGradient(cx, cy, rad * 0.2, cx, cy, rad * 2.0);
+    gl.addColorStop(0, hwyRgba(col, 0.55)); gl.addColorStop(1, hwyRgba(col, 0));
+    g.fillStyle = gl; g.beginPath(); g.ellipse(cx, cy, rad * 2.0, rad * 2.0 * (squash + 0.1), 0, 0, Math.PI * 2); g.fill();
+    var k;
+    for (k = 5; k >= 1; k--) {
+      g.fillStyle = shade(col, 0.22 + 0.06 * (5 - k));
+      g.beginPath(); g.ellipse(cx, cy + th * k / 5, rad, ry, 0, 0, Math.PI * 2); g.fill();
+    }
+    var tf = g.createRadialGradient(cx - rad * 0.28, cy - ry * 0.45, rad * 0.08, cx, cy, rad);
+    tf.addColorStop(0, '#ffffff'); tf.addColorStop(0.16, hwyTint(col, 0.45)); tf.addColorStop(0.62, col); tf.addColorStop(1, shade(col, 0.42));
+    g.fillStyle = tf; g.beginPath(); g.ellipse(cx, cy, rad, ry, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = Math.max(1.6, rad * 0.08);
+    g.beginPath(); g.ellipse(cx, cy, rad, ry, 0, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = hwyRgba(col, 0.95); g.lineWidth = Math.max(1.2, rad * 0.06);
+    g.beginPath(); g.ellipse(cx, cy, rad * 0.86, ry * 0.86, 0, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(10,4,28,.28)'; g.beginPath(); g.ellipse(cx, cy, rad * 0.42, ry * 0.42, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = Math.max(1, rad * 0.05);
+    g.beginPath(); g.ellipse(cx, cy, rad * 0.42, ry * 0.42, 0, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.7)';
+    g.beginPath(); g.ellipse(cx - rad * 0.18, cy - ry * 0.46, rad * 0.42, ry * 0.18, -0.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = '900 ' + Math.round(rad * 1.08 * symFont(sym)) + 'px sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = shade(col, 0.3); g.shadowBlur = 5; g.fillText(sym, cx, cy + 1); g.shadowBlur = 0;
+    return (spriteCache[key] = { c: c, w: w, h: h, ox: cx, oy: cy, rad: rad });
+  }
+  function ghRingSprite(lane, rx, ry, mot, lab) {
+    var key = 'ghr' + lane + ':' + rx + 'x' + ry + (mot ? 'm' : '') + (lab ? '|' + lab : ''); if (spriteCache[key]) return spriteCache[key];
+    var L = LANES[lane], sym = laneSym(lane, mot, lab);
+    var pad = 36, w = Math.ceil((rx + pad) * 2), c = cv(w, w), g = c.getContext('2d'), cx = w / 2;
+    var halo = g.createRadialGradient(cx, cx, 8, cx, cx, rx + pad);
+    halo.addColorStop(0, hwyRgba(L.col, 0.28)); halo.addColorStop(1, hwyRgba(L.col, 0));
+    g.fillStyle = halo; g.beginPath(); g.ellipse(cx, cx, rx + pad, (rx + pad) * 0.48, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(8,3,24,.78)'; g.beginPath(); g.ellipse(cx, cx, rx, ry, 0, 0, Math.PI * 2); g.fill();
+    g.shadowColor = L.col; g.shadowBlur = 14; g.strokeStyle = L.col; g.lineWidth = 6;
+    g.beginPath(); g.ellipse(cx, cx, rx, ry, 0, 0, Math.PI * 2); g.stroke(); g.shadowBlur = 0;
+    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1.8;
+    g.beginPath(); g.ellipse(cx, cx, rx - 4, ry - 2, 0, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = L.col; g.font = '900 ' + Math.round(28 * symFont(sym)) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = L.col; g.shadowBlur = 8; g.fillText(sym, cx, cx + 1); g.shadowBlur = 0;
+    return (spriteCache[key] = { c: c, w: w });
+  }
+
+  // Flat rounded-rect receptors on the strike line. Width is always derived
+  // from the tightest lane spacing (see build()) so the ten pad targets never
+  // overlap, at any stage scale.
+  function drawTargetIcon(g, cx, cy, s, lane, col, mot, lab) {
+    g.save();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    if (lane >= 8 || lab) {   // shoulders are text; so is every lane while it shows a keyboard key
+      var txt = laneSym(lane, mot, lab);
+      g.fillStyle = '#fff';
+      g.font = '800 ' + Math.round(s * 0.62 * (lane >= 8 ? 1 : 0.9) * symFont(txt)) + 'px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.shadowColor = col;
+      g.shadowBlur = 6;
+      g.fillText(txt, cx, cy + 1);
+      g.shadowBlur = 0;
+    } else if (lane >= 4) {
+      var r = s * 0.50, ycol = '#ffc23d';
+      g.fillStyle = ycol;
+      g.shadowColor = ycol;
+      g.shadowBlur = 5;
+      g.beginPath();
+      if (lane === 4) { g.moveTo(cx, cy - r); g.lineTo(cx + r * 0.90, cy + r * 0.70); g.lineTo(cx - r * 0.90, cy + r * 0.70); }
+      else if (lane === 5) { g.moveTo(cx, cy + r); g.lineTo(cx + r * 0.90, cy - r * 0.70); g.lineTo(cx - r * 0.90, cy - r * 0.70); }
+      else if (lane === 6) { g.moveTo(cx - r, cy); g.lineTo(cx + r * 0.70, cy - r * 0.90); g.lineTo(cx + r * 0.70, cy + r * 0.90); }
+      else { g.moveTo(cx + r, cy); g.lineTo(cx - r * 0.70, cy - r * 0.90); g.lineTo(cx - r * 0.70, cy + r * 0.90); }
+      g.closePath();
+      g.fill();
+      g.shadowBlur = 0;
+    } else if (lane === 0) {
+      var r = s * 0.38;
+      g.strokeStyle = col;
+      g.lineWidth = Math.max(2.6, s * 0.16);
+      g.shadowColor = col;
+      g.shadowBlur = 5;
+      g.beginPath();
+      g.moveTo(cx - r, cy - r);
+      g.lineTo(cx + r, cy + r);
+      g.moveTo(cx + r, cy - r);
+      g.lineTo(cx - r, cy + r);
+      g.stroke();
+      g.shadowBlur = 0;
+    } else if (lane === 1) {
+      g.strokeStyle = col;
+      g.lineWidth = Math.max(2.6, s * 0.15);
+      g.shadowColor = col;
+      g.shadowBlur = 5;
+      g.beginPath();
+      g.arc(cx, cy, s * 0.36, 0, Math.PI * 2);
+      g.stroke();
+      g.shadowBlur = 0;
+    } else if (lane === 2) {
+      var r = s * 0.32;
+      g.strokeStyle = col;
+      g.lineWidth = Math.max(2.6, s * 0.15);
+      g.shadowColor = col;
+      g.shadowBlur = 5;
+      g.beginPath();
+      g.rect(cx - r, cy - r, r * 2, r * 2);
+      g.stroke();
+      g.shadowBlur = 0;
+    } else {
+      var r = s * 0.46;
+      g.strokeStyle = col;
+      g.lineWidth = Math.max(2.6, s * 0.15);
+      g.shadowColor = col;
+      g.shadowBlur = 5;
+      g.beginPath();
+      g.moveTo(cx, cy - r);
+      g.lineTo(cx + r * 0.90, cy + r * 0.66);
+      g.lineTo(cx - r * 0.90, cy + r * 0.66);
+      g.closePath();
+      g.stroke();
+      g.shadowBlur = 0;
+    }
+    g.restore();
+  }
+  function paintTargetRect(g, cx, cy, tw, th, rr, col, hot) {
+    var x = cx - tw / 2, y = cy - th / 2;
+    // tight neon glow that stays inside the reserved lane gap
+    g.save();
+    g.shadowColor = col;
+    g.shadowBlur = hot ? 10 : 7;
+    g.fillStyle = hot ? hwyRgba(col, 0.28) : 'rgba(8,3,24,.78)';
+    g.beginPath();
+    roundRect(g, x, y, tw, th, rr);
+    g.fill();
+    g.shadowBlur = 0;
+    var fill = g.createLinearGradient(x, y, x, y + th);
+    if (hot) {
+      fill.addColorStop(0, hwyRgba(hwyTint(col, 0.15), 0.55));
+      fill.addColorStop(1, 'rgba(10,4,28,.72)');
+    } else {
+      fill.addColorStop(0, 'rgba(16,8,36,.82)');
+      fill.addColorStop(1, 'rgba(6,2,20,.88)');
+    }
+    g.fillStyle = fill;
+    g.beginPath();
+    roundRect(g, x, y, tw, th, rr);
+    g.fill();
+    g.strokeStyle = hot ? '#ffffff' : col;
+    g.lineWidth = hot ? 3.2 : 2.2;
+    g.shadowColor = col;
+    g.shadowBlur = hot ? 10 : 6;
+    g.beginPath();
+    roundRect(g, x, y, tw, th, rr);
+    g.stroke();
+    g.shadowBlur = 0;
+    g.strokeStyle = hot ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.38)';
+    g.lineWidth = 1;
+    g.beginPath();
+    roundRect(g, x + 2.2, y + 2.2, tw - 4.4, th - 4.4, Math.max(2, rr - 2));
+    g.stroke();
+    g.restore();
+  }
+  function ghTargetSprite(lane, tw, th, mot, lab) {
+    var key = 'ght' + lane + ':' + tw + 'x' + th + (mot ? 'm' : '') + (lab ? '|' + lab : '');
+    if (spriteCache[key]) return spriteCache[key];
+    var pad = 12, w = Math.ceil(tw + pad * 2), h = Math.ceil(th + pad * 2);
+    var c = cv(w, h), g = c.getContext('2d'), cx = w / 2, cy = h / 2;
+    var col = LANES[lane].col, rr = Math.round(Math.min(tw, th) * 0.22);
+    paintTargetRect(g, cx, cy, tw, th, rr, col, false);
+    drawTargetIcon(g, cx, cy, Math.min(tw, th) * 0.56, lane, col, mot, lab);
+    var hot = cv(w, h), hg = hot.getContext('2d');
+    paintTargetRect(hg, cx, cy, tw, th, rr, col, true);
+    drawTargetIcon(hg, cx, cy, Math.min(tw, th) * 0.56, lane, col, mot, lab);
+    return (spriteCache[key] = { c: c, hot: hot, w: w, h: h, tw: tw, th: th, ox: cx, oy: cy });
+  }
+  function hwyTargetSize(colX, cols) {
+    var xs = cols.map(function (lane) { return colX[lane]; }).sort(function (a, b) { return a - b; });
+    var minSp = 1e9, i;
+    for (i = 1; i < xs.length; i++) minSp = Math.min(minSp, xs[i] - xs[i - 1]);
+    if (!isFinite(minSp) || minSp > 1e8) minSp = 96;
+    // 22% of the tightest centre-to-centre spacing stays empty, so neighbours never touch.
+    // Cap so a 4-lane remote row stays compact instead of stretching to 200px-wide pads.
+    var tw = Math.max(28, Math.min(86, Math.floor(minSp * 0.78)));
+    var th = Math.max(22, Math.round(tw * 0.72));
+    return { w: tw, h: th, minSp: minSp, gap: minSp - tw };
+  }
+  function pickGh(list, s, gs) {
+    var want = gs * 0.58 * s, best = list[0], bd = 1e9, i, d;
+    for (i = 0; i < list.length; i++) { d = Math.abs(list[i].rad - want); if (d < bd) { bd = d; best = list[i]; } }
+    return best;
+  }
+
   Beat.prototype.build = function () {
-    var el = this.el, W = this.W, H = this.H, cols = this.input === 'pad' ? PAD_COLS : REMOTE_COLS, n = cols.length, self = this;
+    var el = this.el, cols = this.input === 'pad' ? PAD_COLS : REMOTE_COLS, n = cols.length, self = this;
+    function keyLabel(lane) { return (root.KaraokeKeys && root.KaraokeKeys.label ? root.KaraokeKeys.label(lane, self.input) : null) || null; }
+    if (this.hwy) { this.W = HWY.W; this.H = HWY.H; }
+    var W = this.W, H = this.H;
     el.innerHTML = ''; el.className = 'beat-track beat-' + this.input + (this.jam ? ' jam' : '');
     var side = 18, gapW = this.input === 'pad' ? 0.8 : 0, cw = (W - side * 2) / (n + gapW);
-    this.gs = Math.round(Math.min(cw * 0.84, 82)); this.hitY = H - 150; this.colX = {}; this.tgtY = {};
-    cols.forEach(function (lane, i) { self.colX[lane] = side + cw * (i + 0.5 + (self.input === 'pad' && i >= 5 ? gapW : 0)); self.tgtY[lane] = self.hitY + (YOFF[lane] || 0); });
+    this.colX = {}; this.tgtY = {};
+    if (this.hwy) {
+      this._u = hwyLaneU(cols, this.input === 'pad');
+      this.gs = this.input === 'pad' ? 64 : 88;
+      this.hitY = HWY.HITY;
+      cols.forEach(function (lane) { var p = self.proj(self._u[lane], 0); self.colX[lane] = p.x; self.tgtY[lane] = HWY.HITY; });
+      var ts = hwyTargetSize(this.colX, cols);
+      this.tgtW = ts.w; this.tgtH = ts.h; this.tgtMinSp = ts.minSp; this.tgtGap = ts.gap;
+    } else {
+      this.gs = Math.round(Math.min(cw * 0.84, 82)); this.hitY = H - 150;
+      cols.forEach(function (lane, i) { self.colX[lane] = side + cw * (i + 0.5 + (self.input === 'pad' && i >= 5 ? gapW : 0)); self.tgtY[lane] = self.hitY + (YOFF[lane] || 0); });
+    }
+    var mot = this.mot = !this.jam && !this.rec && !!(this.song.chart && this.song.chart.motif && this.song.chart.motif.diff && !this.song.__draft && !(this.song.pick === 'mine' && this.song.custom && this.song.custom.ev && this.song.custom.ev.length));
     // static highway (drawn once)
     var bg = cv(W, H), g = bg.getContext('2d');
+    if (this.hwy) this.paintHwyBg(bg, cols);
+    else {
     // v13.8 neon highway: dark glass floor, a soft colour wash per lane, glowing lane-colour edge lines, a bright hit bar (all static)
     var hg = g.createLinearGradient(0, 0, 0, H); hg.addColorStop(0, 'rgba(12,4,36,0)'); hg.addColorStop(0.18, 'rgba(14,5,40,.78)'); hg.addColorStop(1, 'rgba(8,2,26,.94)');
     g.fillStyle = hg; g.fillRect(0, 0, W, H);
@@ -361,36 +629,43 @@
     var hb = g.createLinearGradient(0, 0, W, 0); hb.addColorStop(0, 'rgba(63,242,255,0)'); hb.addColorStop(0.2, 'rgba(63,242,255,.55)'); hb.addColorStop(0.5, 'rgba(255,255,255,.75)'); hb.addColorStop(0.8, 'rgba(255,79,168,.55)'); hb.addColorStop(1, 'rgba(255,79,168,0)');
     g.fillStyle = hb; g.fillRect(0, self.hitY - 2, W, 4); g.globalAlpha = 0.25; g.fillRect(0, self.hitY - 10, W, 20); g.globalAlpha = 1;
     g.fillStyle = 'rgba(255,255,255,.55)'; g.font = '700 ' + Math.max(13, Math.round(cw * 0.2)) + 'px sans-serif'; g.textAlign = 'center';
-    var narrow = cw < 75; cols.forEach(function (lane) { var L = LANES[lane]; g.fillStyle = L.col; g.fillText(self.input === 'remote' ? L.arrow + ' ' + L.name : narrow ? L.short : L.name, self.colX[lane], H - 34); });
-    if (this.input === 'pad') { g.fillStyle = 'rgba(255,255,255,.35)'; g.font = '700 16px sans-serif'; g.fillText(narrow ? 'BASS + PAD' : 'LEFT HAND \u00b7 bass + pad', (self.colX[8] + self.colX[7]) / 2, H - 10); g.fillText(narrow ? 'DRUMS' : 'RIGHT HAND \u00b7 drums', (self.colX[2] + self.colX[9]) / 2, H - 10); }
+    var narrow = cw < 75; cols.forEach(function (lane) { var L = LANES[lane], nm = mot ? MOTIF_NAMES[lane] : null; g.fillStyle = L.col; var kl = keyLabel(lane); if (kl) { g.fillText(kl + ' ' + (narrow ? (nm && lane >= 4 && lane <= 7 ? L.sym : nm || L.short) : nm || L.name), self.colX[lane], H - 34); return; } g.fillText(self.input === 'remote' ? L.arrow + ' ' + (nm || L.name) : narrow ? (nm && lane >= 4 && lane <= 7 ? L.sym : nm || L.short) : nm || L.name, self.colX[lane], H - 34); });
+    if (this.input === 'pad') { g.fillStyle = 'rgba(255,255,255,.35)'; g.font = '700 16px sans-serif'; g.fillText(mot ? (narrow ? 'HOLDS + L2' : 'LEFT HAND \u00b7 holds + L2') : narrow ? 'BASS + PAD' : 'LEFT HAND \u00b7 bass + pad', (self.colX[8] + self.colX[7]) / 2, H - 10); g.fillText(mot ? (narrow ? 'TAPS + R2' : 'RIGHT HAND \u00b7 taps + R2') : narrow ? 'DRUMS' : 'RIGHT HAND \u00b7 drums', (self.colX[2] + self.colX[9]) / 2, H - 10); }
+    }
     var bgEl = div('bt-bg', el); bgEl.style.backgroundImage = 'url(' + bg.toDataURL() + ')';
     this.flip = false;
     // everything that moves is drawn on ONE canvas per frame (TV GPU: no per-gem layers, no filters/blurred shadows)
     // 1:1 canvas (opts.res can lower it, but resampling every sprite costs more than it saves)
-    var RS = this.res = opts_res(this), cvs = cv(Math.round(W * RS), Math.round(H * RS)); cvs.className = 'bt-cv'; cvs.style.width = W + 'px'; cvs.style.height = H + 'px';
+    var RS = this.res = opts_res(this), cvs = cv(Math.round(W * RS), Math.round(H * RS)); cvs.className = 'bt-cv';
+    if (this.hwy) { cvs.style.width = '100%'; cvs.style.height = '100%'; } else { cvs.style.width = W + 'px'; cvs.style.height = H + 'px'; }   // v13.18.4: scale the 1480×620 gem highway into the Duet half (and any other box)
     el.appendChild(cvs); this.cv = cvs; this.g = cvs.getContext('2d'); this.g.setTransform(RS, 0, 0, RS, 0, 0); this.g.imageSmoothingEnabled = true; this.g.lineCap = 'round';
     this.laneList = cols.slice();
     this.judgeSp = {}; for (var jr in JUDGE_STYLE) { var js = JUDGE_STYLE[jr]; this.judgeSp[jr] = textSprite(jr === 'Miss' ? 'MISS' : jr.toUpperCase(), js[0], js[1], js[2]); }
     this.digits = { n: [], hot: [] }; for (var dg = 0; dg < 10; dg++) { this.digits.n.push(textSprite(String(dg), 80, ['#ffffff', '#d9d2ff'], 'rgba(140,100,255,.8)')); this.digits.hot.push(textSprite(String(dg), 80, GOLD, '#ff9f1c')); }
     this.jt = { r: '', t: -9 }; this.ct = { n: 0, t: -9 }; this.bt = { sp: null, t: -9 }; this.scoreDirty = false; this.scoreAt = 0; this.scoreTxt = '';
     this.tgt = {}; this.fx = {}; this.sprite = {};
+    this.ghSprite = {};
     cols.forEach(function (lane) {
+      var lab = keyLabel(lane);   // keyboard: the bound key on gems + targets (null = controller / remote symbols)
       var fsz = Math.round(self.gs * 2.4), bsz = Math.round(self.gs * 1.6);
-      self.tgt[lane] = ringSprite(lane, self.gs);
       var bf = []; for (var bi = 0; bi < 6; bi++) bf.push(burstSprite(Math.round(bsz * (0.6 + bi * 0.3)), LANES[lane].col));   // expanding ring: 6 pre-rendered sizes
-      self.fx[lane] = { glow: glowSprite(fsz, LANES[lane].col), bursts: bf, ringHot: ringHotSprite(lane, self.gs), dot: dotSprite(LANES[lane].col), fsz: fsz, bsz: bsz, t: -9, r: '', miss: -9 };
-      self.sprite[lane] = gemSprite(lane, self.gs, Math.round(self.gs * 0.9));
+      self.fx[lane] = { glow: glowSprite(fsz, LANES[lane].col), bursts: bf, ringHot: ringHotSprite(lane, self.gs, mot, lab), dot: dotSprite(LANES[lane].col), fsz: fsz, bsz: bsz, t: -9, r: '', miss: -9 };
+      if (self.hwy) {
+        self.tgt[lane] = ghTargetSprite(lane, self.tgtW, self.tgtH, mot, lab);
+        self.ghSprite[lane] = HWY.BUCKETS.map(function (sc) { return ghGemSprite(lane, Math.round(self.gs * 0.58 * sc), mot, lab); });
+        self.sprite[lane] = self.ghSprite[lane][0];
+      } else {
+        self.tgt[lane] = ringSprite(lane, self.gs, mot, lab);
+        self.sprite[lane] = gemSprite(lane, self.gs, Math.round(self.gs * 0.9), mot, lab);
+      }
     });
     this.dotGold = dotSprite('#fff6c0');
-    this.vig = { pink: vignetteSprite(W, H, 'rgba(255,63,164,.85)', 70), gold: vignetteSprite(W, H, 'rgba(255,215,94,.9)', 84), big: vignetteSprite(W, H, 'rgba(255,246,192,1)', 150) };
-    this.pulseT = -9; this.pulseFlip = false; this.pulseEls = {};
-    for (var vk in this.vig) { var pe = div('bt-pulse2', el); pe.style.backgroundImage = 'url(' + this.vig[vk].toDataURL() + ')'; this.pulseEls[vk] = pe; }
     this.MAXSPARK = 16; this.sparks = []; for (var si = 0; si < this.MAXSPARK; si++) this.sparks.push({ x: 0, y: 0, vx: 0, vy: 0, t: -9, img: null }); this.sparkI = 0;   // fixed ring pool: no per-hit allocation
     this.holdCol = LANES[8].col;
     this.scoreEl = div('bt-score', el);   // judge / combo / banner are drawn on the canvas (no per-hit DOM work)
     this.scoreEl.textContent = this.jam ? '\ud83c\udfb6 Jam · free play' : '\ud83e\udd41 ' + cap(this.diff) + ' \u00b7 0';
     this.beatIdx = 0; this.streak = false;
-    // streak line: ring buffer of recent hit anchors (time + lane), shards on a break; meter + edge glow
+    // streak line: ring buffer of recent hit anchors (time + lane), shards on a break; meter
     this.MAXA = 6; this.anch = []; for (var ai = 0; ai < this.MAXA; ai++) this.anch.push({ t: 0, lane: 0, ok: false, ti: 0 }); this.anchI = 0; this.anchN = 0;
     this.stamps = [0, 1, 2, 3].map(function (t) { return { lit: stampSprite(t, true), dim: stampSprite(t, false) }; }); this.nodes = [0, 1, 2, 3].map(nodeSprite);
     this.pips = [0, 1, 2, 3].map(function (t) { return { on: pipSprite(t, true), off: pipSprite(t, false) }; });
@@ -398,7 +673,6 @@
     this.maxSp = textSprite('MAX', 22, '#fff6c0', '#ff9f1c');
     this.shard = { t: -9, n: 0, seg: [] }; for (var sh = 0; sh < this.MAXA; sh++) this.shard.seg.push({ x1: 0, y1: 0, x2: 0, y2: 0, vx: 0, vy: 0, ti: 0 });
     this.tierT = -9; this.tier = 0; this.lastH = 0;
-    this.edge = document.createElement('div'); this.edge.className = 'bt-edge'; el.insertBefore(this.edge, this.cv);   // behind the canvas: glows the highway, never washes out gems / meter this.edge.style.backgroundImage = 'url(' + vignetteSprite(W, H, 'rgba(255,215,94,1)', 60).toDataURL() + ')';
   };
   function opts_res(b) { return b.opts && b.opts.res ? b.opts.res : 1; }   // 0.75 measured SLOWER (resampling every sprite); keep 1:1
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -407,6 +681,7 @@
   function now() { return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000; }
   Beat.prototype.fxHit = function (lane, r) {
     var f = this.fx[lane]; if (!f) return; f.t = now(); f.r = r;
+    if (this.hwy) return;   // highway press feedback is a tight flash + scale pulse on the target, not a spark burst
     var nsp = r === 'Perfect' ? 4 : r === 'Great' ? 2 : 0, x = this.colX[lane], y = this.tgtY[lane];
     for (var i = 0; i < nsp; i++) {
       var a = (i / nsp) * Math.PI * 2 + (f.t * 7 % 1), sp = 190 + 60 * (i % 2);
@@ -427,7 +702,7 @@
       if (this.combo >= 20 && !this.streak) this.streak = true;
       var A = this.anch[this.anchI]; A.t = p.t; A.lane = p.lane; A.ok = true; A.ti = tierOf(this.combo); this.anchI = (this.anchI + 1) % this.MAXA; this.anchN++;
       this.setTier(tierOf(this.combo));
-      if (this.combo % 50 === 0) { this.bt.sp = textSprite(this.combo + ' NOTE STREAK!', Math.min(72, Math.floor((this.W - 40) / 10.5)), '#ffffff', TIERS[this.tier].col); this.bt.t = now(); this.pulseNow(true); }
+      if (this.combo % 50 === 0) { this.bt.sp = textSprite(this.combo + ' NOTE STREAK!', Math.min(72, Math.floor((this.W - 40) / 10.5)), '#ffffff', TIERS[this.tier].col); this.bt.t = now(); }
     }
     if (!p.dur || r === 'Miss') this.give(p);
     this.showJudge(r === 'Miss' ? 'MISS' : r.toUpperCase(), r);
@@ -437,7 +712,6 @@
   };
   Beat.prototype.setTier = function (t) {
     if (t === this.tier) return; var up = t > this.tier; this.tier = t; this.tierT = up ? now() : -9;
-    if (this.edge) this.edge.className = 'bt-edge' + (t === 3 ? ' on' : '');   // max tier: highway edges glow (DOM opacity, compositor only)
   };
   // a break: the live chain freezes into shards that fall apart and fade (0.55 s)
   Beat.prototype.shatter = function () {
@@ -450,12 +724,19 @@
     for (i = 0; i < this.MAXA; i++) this.anch[i].ok = false;
   };
   // positions of the live chain (oldest -> newest hit), still on screen
+  // v13.18.5: on the gem highway use the same perspective projection as the notes (flat pps Y put the chain off the short canvas).
+  Beat.prototype.notePos = function (lane, t, h) {
+    if (this.hwy && this._u) return this.proj(this._u[lane], t - h);
+    return { x: this.colX[lane], y: this.tgtY[lane] - (t - h) * this.cfg.pps };
+  };
   Beat.prototype.chainPts = function (h) {
-    var out = this._pts || (this._pts = []), pps = this.cfg.pps; out.length = 0;
+    var out = this._pts || (this._pts = []); out.length = 0;
     for (var k = 0; k < this.MAXA; k++) {
       var A = this.anch[(this.anchI + k) % this.MAXA]; if (!A.ok) continue;
-      var y = this.tgtY[A.lane] - (A.t - h) * pps; if (y > this.H + 20) continue;
-      out.push({ x: this.colX[A.lane], y: y, ti: A.ti, age: h - A.t });
+      if (this.hwy && A.t - h < HWY.DMIN - 0.08) continue;
+      var p = this.notePos(A.lane, A.t, h);
+      if (p.y > this.H + 20 || p.y < -30) continue;
+      out.push({ x: p.x, y: p.y, ti: A.ti, age: h - A.t });
     }
     return out;
   };
@@ -489,24 +770,25 @@
     var g = this.g, P = this.prompts, pps = this.cfg.pps, i;
     // live chain: consecutive hit gems joined by a glowing line; thickness / colour by streak tier, fading as it scrolls past the strike line
     if (this.combo >= 3) {
-      var pts = this.chainPts(h), H = this.H, fadeAt = H - 70;
+      var pts = this.chainPts(h), H = this.H, fadeAt = this.hwy ? (HWY.HITY + 10) : (H - 70), fadeSpan = this.hwy ? 70 : 90;
       for (i = 0; i + 1 < pts.length; i++) {
-        var a = pts[i], b = pts[i + 1], fa = a.y < fadeAt ? 1 : Math.max(0, 1 - (a.y - fadeAt) / 90);
+        var a = pts[i], b = pts[i + 1], fa = a.y < fadeAt ? 1 : Math.max(0, 1 - (a.y - fadeAt) / fadeSpan);
         if (fa > 0.02) this.beam(a.x, a.y, b.x, b.y, b.ti, fa);
       }
       // the path ahead: from the newest hit (clamped to the canvas edge once it scrolls off) on through the coming notes,
       // bright tier colour from x2 up (dim below), fading toward the top of the highway
       var nw = this.anch[(this.anchI + this.MAXA - 1) % this.MAXA];
       if (nw && nw.ok) {
-        var lx = this.colX[nw.lane], ly = Math.min(H + 10, this.tgtY[nw.lane] - (nw.t - h) * pps), cnt = 0, horizon = (this.hitY + 40) / pps, lit = this.tier >= 1;
+        var np = this.notePos(nw.lane, nw.t, h);
+        var lx = np.x, ly = this.hwy ? Math.min(HWY.HITY - 10, np.y) : Math.min(H + 10, np.y), cnt = 0, horizon = this.hwy ? this.look() : ((this.hitY + 40) / pps), lit = this.tier >= 1;
         for (i = this.next; i < P.length && cnt < 4; i++) {
           var q = P[i]; if (q.r) continue; if (q.t - h > horizon) break;
-          var qx = this.colX[q.lane], qy = this.tgtY[q.lane] - (q.t - h) * pps, top = Math.max(0, Math.min(1, qy / 160));
-          this.beam(lx, ly, qx, qy, this.tier, (lit ? 0.8 : 0.5) * (0.4 + 0.6 * top), !lit); lx = qx; ly = qy; cnt++;
+          var qp = this.notePos(q.lane, q.t, h), top = this.hwy ? hwyFade(q.t - h, this.look()) : Math.max(0, Math.min(1, qp.y / 160));
+          this.beam(lx, ly, qp.x, qp.y, this.tier, (lit ? 0.8 : 0.5) * (0.4 + 0.6 * top), !lit); lx = qp.x; ly = qp.y; cnt++;
         }
       }
       this.flushBeams();
-      for (i = 0; i < pts.length; i++) { var p = pts[i], nd = this.nodes[p.ti], fn = p.y < fadeAt ? 1 : Math.max(0, 1 - (p.y - fadeAt) / 90); if (fn < 0.02) continue; g.globalAlpha = fn; g.drawImage(nd.c, Math.round(p.x - nd.s / 2), Math.round(p.y - nd.s / 2)); }
+      for (i = 0; i < pts.length; i++) { var p = pts[i], nd = this.nodes[p.ti], fn = p.y < fadeAt ? 1 : Math.max(0, 1 - (p.y - fadeAt) / fadeSpan); if (fn < 0.02) continue; g.globalAlpha = fn; g.drawImage(nd.c, Math.round(p.x - nd.s / 2), Math.round(p.y - nd.s / 2)); }
     }
     // shards after a break
     var sa = T - this.shard.t;
@@ -520,10 +802,173 @@
     }
     g.globalAlpha = 1;
   };
+  Beat.prototype.paintHwyBg = function (bg, cols) {
+    var g = bg.getContext('2d'), self = this, look = this.look(), far = look + HWY.FADE, DMIN = HWY.DMIN;
+    function P(u, d) { return self.proj(u, d); }
+    function quad(u0, u1, d0, d1) {
+      var a = P(u0, d0), b = P(u1, d0), c = P(u1, d1), e = P(u0, d1);
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.lineTo(e.x, e.y); g.closePath();
+    }
+    var yTop = P(0, far).y, yBot = P(0, DMIN).y, Ued = [-1.04, 1.04];
+    var hg = g.createLinearGradient(0, yTop, 0, yBot);
+    hg.addColorStop(0, 'rgba(12,4,36,0)'); hg.addColorStop(0.14, 'rgba(14,5,40,.72)'); hg.addColorStop(1, 'rgba(8,2,26,.95)');
+    g.fillStyle = hg; quad(-1.04, 1.04, DMIN, far); g.fill();
+    var edges = [-1]; cols.forEach(function (lane, i) { edges.push(self._u[lane]); }); edges.push(1);
+    // colour wash + neon edges per lane (u midpoints; sides at midpoints between neighbours)
+    var i, lane, col, u0, u1, m, s, d0, d1, a, b, yy, al;
+    for (i = 0; i < cols.length; i++) {
+      lane = cols[i]; col = LANES[lane].col;
+      u0 = i === 0 ? -1 : (self._u[cols[i - 1]] + self._u[lane]) / 2;
+      u1 = i === cols.length - 1 ? 1 : (self._u[lane] + self._u[cols[i + 1]]) / 2;
+      m = (u1 - u0) * 0.08; u0 += m; u1 -= m;
+      var lg = g.createLinearGradient(0, yTop, 0, yBot);
+      lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.72, col + '28'); lg.addColorStop(1, col + '0d');
+      g.fillStyle = lg; quad(u0, u1, DMIN, far); g.fill();
+      [u0, u1].forEach(function (u) {
+        for (s = 0; s < 28; s++) {
+          d0 = DMIN + (far - DMIN) * Math.pow(s / 28, 1.35);
+          d1 = DMIN + (far - DMIN) * Math.pow((s + 1) / 28, 1.35);
+          a = P(u, d0); b = P(u, d1); yy = (a.y - yTop) / (yBot - yTop);
+          al = (yy < 0.3 ? yy / 0.3 * 0.4 : yy < 0.85 ? 0.4 + (yy - 0.3) / 0.55 * 0.4 : 0.8 - (yy - 0.85) / 0.15 * 0.55) * hwyFade(d1, look);
+          g.strokeStyle = col; g.globalAlpha = al * 0.32; g.lineWidth = Math.max(1.6, 7 * a.fx); g.lineCap = 'round';
+          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+          g.globalAlpha = al; g.lineWidth = Math.max(1, 2 * a.fx); g.stroke(); g.globalAlpha = 1;
+        }
+      });
+    }
+    [-1.04, 1.04].forEach(function (u) {
+      for (s = 0; s < 28; s++) {
+        d0 = DMIN + (far - DMIN) * Math.pow(s / 28, 1.35);
+        d1 = DMIN + (far - DMIN) * Math.pow((s + 1) / 28, 1.35);
+        a = P(u, d0); b = P(u, d1); yy = (a.y - yTop) / (yBot - yTop);
+        al = Math.min(0.92, yy * 2) * hwyFade(d1, look);
+        g.strokeStyle = (yy > 0.58 ? 'rgba(63,242,255,' : 'rgba(255,79,168,') + al.toFixed(3) + ')';
+        g.lineWidth = Math.max(1.6, 3.2 * a.fx);
+        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      }
+    });
+    var l = P(-1.12, 0), r = P(1.12, 0);
+    var hb = g.createLinearGradient(l.x, 0, r.x, 0);
+    hb.addColorStop(0, 'rgba(63,242,255,0)'); hb.addColorStop(0.18, 'rgba(63,242,255,.55)');
+    hb.addColorStop(0.5, 'rgba(255,255,255,.8)'); hb.addColorStop(0.82, 'rgba(255,79,168,.55)'); hb.addColorStop(1, 'rgba(255,79,168,0)');
+    g.fillStyle = hb; g.fillRect(l.x, HWY.HITY - 2, r.x - l.x, 5);
+    g.globalAlpha = 0.22; g.fillRect(l.x, HWY.HITY - 12, r.x - l.x, 24); g.globalAlpha = 1;
+    // fade the far rim into the stage
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    var cut = g.createLinearGradient(0, yTop, 0, yTop + 100);
+    cut.addColorStop(0, 'rgba(0,0,0,1)'); cut.addColorStop(0.55, 'rgba(0,0,0,0.45)'); cut.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = cut; g.fillRect(HWY.CX - 780, yTop - 24, 1560, 130);
+    g.restore();
+  };
+  Beat.prototype.drawHwy = function (h, T) {
+    var g = this.g, P = this.prompts, self = this, look = this.look(), far = look + HWY.FADE, i, li, d;
+    // beat lines
+    var bt = this.song.beats && this.song.beats.t;
+    if (bt) {
+      while (this.beatIdx < bt.length && bt[this.beatIdx] < h - 0.3) this.beatIdx++;
+      for (i = 0; i < 24; i++) {
+        var k = this.beatIdx + i; if (k >= bt.length) break;
+        d = bt[k] - h; if (d < HWY.DMIN || d > far) continue;
+        var a = this.proj(-1.04, d), c = this.proj(1.04, d), down = k % 4 === 0;
+        g.fillStyle = down ? 'rgba(255,255,255,' + (0.26 * hwyFade(d, look)) + ')' : 'rgba(255,255,255,' + (0.12 * hwyFade(d, look)) + ')';
+        g.fillRect(a.x, a.y, c.x - a.x, Math.max(1, (down ? 3.5 : 2) * Math.max(0.55, a.fx)));
+      }
+    }
+    // upcoming notes in the look-ahead window (no diagonal streak slashes)
+    var up = [], used = {};
+    for (i = this.next; i < P.length; i++) {
+      var p = P[i]; if (p.t > h + far) break;
+      if (p.r && p.hold !== 1) continue;
+      if (p.hold === 1 && h >= p.t + p.dur) { this.finishHold(p, 1); continue; }
+      up.push(p);
+    }
+    // short horizontal bars for simultaneous chords only
+    for (i = 0; i < up.length; i++) {
+      if (used[i] || up[i].hold === 1) continue;
+      var grp = [up[i]], j; used[i] = 1;
+      for (j = i + 1; j < up.length; j++) {
+        if (!used[j] && up[j].hold !== 1 && Math.abs(up[j].t - up[i].t) <= 0.04) { grp.push(up[j]); used[j] = 1; }
+      }
+      if (grp.length < 2) continue;
+      d = grp[0].t - h;
+      var pts = grp.map(function (q) { return self.proj(self._u[q.lane], d); });
+      pts.sort(function (A, B) { return A.x - B.x; });
+      var A = pts[0], B = pts[pts.length - 1], sc = this.sizeS(d), al = 0.9 * hwyFade(d, look), pad = 28 * sc;
+      if (B.x - A.x < pad * 1.2) continue;
+      var yb = (A.y + B.y) / 2;
+      g.save(); g.lineCap = 'round';
+      g.strokeStyle = 'rgba(255,215,94,' + (0.22 * al) + ')'; g.lineWidth = Math.max(8, 16 * sc);
+      g.beginPath(); g.moveTo(A.x + pad * 0.35, yb); g.lineTo(B.x - pad * 0.35, yb); g.stroke();
+      g.strokeStyle = 'rgba(255,246,192,' + (0.85 * al) + ')'; g.lineWidth = Math.max(3, 6 * sc);
+      g.beginPath(); g.moveTo(A.x + pad * 0.35, yb); g.lineTo(B.x - pad * 0.35, yb); g.stroke();
+      g.restore();
+    }
+    // hold tails (trapezoids) then gems, far first so nearer notes sit on top
+    var drawList = up.slice().sort(function (A, B) { return (B.t - h) - (A.t - h); });
+    for (i = 0; i < drawList.length; i++) {
+      var p = drawList[i], u = this._u[p.lane], Lcol = LANES[p.lane].col;
+      d = p.hold === 1 ? 0 : p.t - h;
+      var q0 = this.proj(u, d), s0 = this.sizeS(d), al0 = hwyFade(d, look);
+      if (p.dur) {
+        var dend = p.hold === 1 ? (p.t + p.dur - h) : (d + p.dur);
+        var q1 = this.proj(u, dend), s1 = this.sizeS(Math.max(0, dend));
+        var w0 = Math.max(12, this.gs * 0.24 * s0), w1 = Math.max(10, this.gs * 0.24 * s1);
+        g.globalAlpha = 0.8 * al0;
+        g.fillStyle = Lcol;
+        g.beginPath(); g.moveTo(q0.x - w0, q0.y); g.lineTo(q0.x + w0, q0.y); g.lineTo(q1.x + w1, q1.y); g.lineTo(q1.x - w1, q1.y); g.closePath(); g.fill();
+        // bright core so long tails stay readable at distance
+        g.fillStyle = 'rgba(255,255,255,.45)';
+        g.beginPath(); g.moveTo(q0.x - w0 * 0.35, q0.y); g.lineTo(q0.x + w0 * 0.35, q0.y); g.lineTo(q1.x + w1 * 0.35, q1.y); g.lineTo(q1.x - w1 * 0.35, q1.y); g.closePath(); g.fill();
+        g.globalAlpha = 1;
+        if (p.hold === 1 && dend > 0.04) {
+          this.beam(q0.x, q0.y, q1.x, q1.y, Math.max(1, this.tier), 0.85 + 0.15 * Math.sin(T * 30));
+          this.flushBeams();
+        }
+      }
+      // glow trail up the lane
+      if (p.hold !== 1) {
+        var back = this.proj(u, d + 0.28), rad = this.gs * 0.58 * s0;
+        g.save(); g.globalAlpha = 0.9 * al0;
+        var trail = g.createLinearGradient(q0.x, q0.y, back.x, back.y);
+        trail.addColorStop(0, hwyRgba(Lcol, 0.72)); trail.addColorStop(0.45, hwyRgba(Lcol, 0.28)); trail.addColorStop(1, hwyRgba(Lcol, 0));
+        var tw = rad * 0.7, tw2 = rad * 0.16;
+        g.fillStyle = trail; g.beginPath();
+        g.moveTo(q0.x - tw, q0.y); g.lineTo(q0.x + tw, q0.y); g.lineTo(back.x + tw2, back.y); g.lineTo(back.x - tw2, back.y);
+        g.closePath(); g.fill(); g.restore();
+      }
+      var sp = pickGh(this.ghSprite[p.lane], s0, this.gs);
+      g.globalAlpha = al0;
+      g.drawImage(sp.c, Math.round(q0.x - sp.ox), Math.round(q0.y - sp.oy));
+      g.globalAlpha = 1;
+    }
+    // sparks
+    for (i = 0; i < this.MAXSPARK; i++) {
+      var s = this.sparks[i], sa = T - s.t;
+      if (sa > 0.45 || sa < 0) continue;
+      var e = sa * (1 - sa / 0.9);
+      g.globalAlpha = 1 - sa / 0.45; g.drawImage(s.img, Math.round(s.x + s.vx * e - 12), Math.round(s.y + s.vy * e - 12));
+    }
+    g.globalAlpha = 1;
+    this.drawStreak(h, T);   // v13.18.5: restore the streak chain on the gem highway (Beat + Duet)
+    // targets last so streak lines and gems never cover the button row
+    for (li = 0; li < this.laneList.length; li++) {
+      var lane = this.laneList[li], rs = this.tgt[lane], f = this.fx[lane], x0 = this.colX[lane], y0 = this.tgtY[lane], age = T - f.t, ma = T - f.miss;
+      var shake = ma < 0.25 ? Math.sin(ma * 60) * 3 * (1 - ma / 0.25) : 0;
+      var pulse = (age >= 0 && age < 0.16) ? 1 + 0.08 * Math.sin(Math.PI * (age / 0.16)) : 1;
+      var dw = rs.w * pulse, dh = rs.h * pulse;
+      g.globalAlpha = ma < 0.25 ? 0.45 + 0.55 * (ma / 0.25) : 1;
+      g.drawImage(rs.c, Math.round(x0 - dw / 2 + shake), Math.round(y0 - dh / 2), Math.round(dw), Math.round(dh));
+      if (age >= 0 && age < 0.16 && rs.hot) {
+        g.globalAlpha = (f.r === 'Perfect' ? 0.95 : 0.8) * (1 - age / 0.16);
+        g.drawImage(rs.hot, Math.round(x0 - dw / 2 + shake), Math.round(y0 - dh / 2), Math.round(dw), Math.round(dh));
+      }
+      g.globalAlpha = 1;
+    }
+  };
   Beat.prototype.drawMeter = function (T) {   // multiplier meter: 10 pips filling toward the next tier + x1..x4 (+ MAX); cached image, re-rendered only on change
     if (this.jam) return;
     this.g.globalAlpha = 1;
-    var g = this.g, t = this.tier, fill = t === 3 ? 10 : this.combo % 10, key = t * 16 + fill, x = 16, y = 14;
+    var g = this.g, t = this.tier, fill = t === 3 ? 10 : this.combo % 10, key = t * 16 + fill, x = this.hwy ? HWY.meterX : 16, y = this.hwy ? HWY.meterY : 14;
     if (!this.meterC) { this.meterC = cv(300, 44); this.meterK = -1; }
     if (key !== this.meterK) {
       this.meterK = key; var m = this.meterC.getContext('2d'), pp = this.pips[t === 3 ? 3 : Math.min(3, t + 1)], ms = this.multSp[t]; m.clearRect(0, 0, 300, 44);
@@ -534,30 +979,33 @@
     if (a < 0.25) { var k = 1.25 - 0.25 * (a / 0.25); g.drawImage(this.meterC, x - 150 * (k - 1), y - 7 - 22 * (k - 1), 300 * k, 44 * k); }   // tier-up pop
     else g.drawImage(this.meterC, x, y - 7);
   };
-  Beat.prototype.pulseNow = function (big) {
-    var kind = big ? 'big' : this.streak ? 'gold' : 'pink', el = this.pulseEls && this.pulseEls[kind]; if (!el) return;
-    this.pulseT = now(); this.pulseFlip = !this.pulseFlip; el.className = 'bt-pulse2 ' + (this.pulseFlip ? 'a' : 'b');
-  };
   // h = song time the player hears now. One canvas, redrawn each frame.
   Beat.prototype.draw = function (h, hj) {   // h = display time, hj = judgement time (misses use the judge clock: big A/V offsets e.g. Bluetooth)
     var P = this.prompts, pps = this.cfg.pps, good = WIN.Good * this.cfg.win, gs = this.gs, i, g = this.g, W = this.W, H = this.H, T = now();
-    while (this.next < P.length && (P[this.next].r && !P[this.next].hold || (!P[this.next].r && P[this.next].t < (hj != null ? Math.min(h, hj - this.offset) : h) - good))) {
+    while (this.next < P.length && (P[this.next].r && P[this.next].hold !== 1 || (!P[this.next].r && P[this.next].t < (hj != null ? Math.min(h, hj - this.offset) : h) - good))) {   // hold === 1 is in progress; hold === 2 is finished and must advance (otherwise next sticks and later misses never count)
       var q = P[this.next]; if (!q.r) this.judge(q, 'Miss'); this.next++;
     }
     g.clearRect(0, 0, W, H); this.lastH = h;
-    // beat lines (+ a pulse on each beat during a streak / jam)
+    if (this.hwy) {
+      this.drawHwy(h, T);
+      this.drawMeter(T);
+      this.drawText(T);
+      if (this.scoreDirty && T - this.scoreAt > 0.25) {
+        this.scoreDirty = false; this.scoreAt = T; var stH = '\ud83e\udd41 ' + cap(this.diff) + ' \u00b7 ' + this.score();
+        if (stH !== this.scoreTxt) { this.scoreTxt = stH; this.scoreEl.textContent = stH; }
+      }
+      return;
+    }
+    // beat lines
     var bt = this.song.beats && this.song.beats.t;
     if (bt) {
       while (this.beatIdx < bt.length && bt[this.beatIdx] < h - 0.3) this.beatIdx++;
-      if (this.beatIdx < bt.length && bt[this.beatIdx] <= h && this.lastPulse !== this.beatIdx) { this.lastPulse = this.beatIdx; if (this.streak || this.jam) this.pulseNow(false); }
       for (i = 0; i < 10; i++) {
         var k = this.beatIdx + i; if (k >= bt.length) break;
         var yy = this.hitY - (bt[k] - h) * pps; if (yy < -10) break; if (yy > H) continue;
         var down = k % 4 === 0; g.fillStyle = down ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.13)'; g.fillRect(0, Math.round(yy), W, down ? 4 : 2);
       }
     }
-    // pulse (pre-rendered vignette, alpha only)
-    // (pulse is a DOM layer animating opacity only: compositor work, no canvas raster)
     // targets + hit / miss fx
     for (var li = 0; li < this.laneList.length; li++) {
       var lane = this.laneList[li], rs = this.tgt[lane], f = this.fx[lane], x0 = this.colX[lane], y0 = this.tgtY[lane], age = T - f.t, ma = T - f.miss;
@@ -578,7 +1026,7 @@
     var ahead = (this.hitY + 80) / pps;
     for (i = this.next; i < P.length; i++) {
       var p = P[i]; if (p.t > h + ahead) break;
-      if (p.r && !p.hold) continue;
+      if (p.r && p.hold !== 1) continue;   // skip judged taps and finished holds; keep an in-progress hold (hold === 1) on the line
       var sp = this.sprite[p.lane]; if (!sp) continue;
       var x = this.colX[p.lane], ty = this.tgtY[p.lane];
       if (p.hold === 1 && h >= p.t + p.dur) { this.finishHold(p, 1); continue; }
@@ -618,29 +1066,38 @@
     g.globalAlpha = 1;
   };
   Beat.prototype.drawText = function (T) {   // judge word (0.55 s), combo number (pop 0.18 s), N COMBO! banner (1.1 s): sprites + alpha/scale only
-    var g = this.g, cx = this.W / 2, a, k, sp, w, h;
+    var g = this.g, cx = this.hwy ? HWY.judgeX : this.W / 2, jy = this.hwy ? HWY.judgeY : (70 + 34), cy = this.hwy ? HWY.comboY : (150 + 44), by = this.hwy ? (HWY.comboY + 110) : (240 + 48), a, k, sp, w, h;
     a = T - this.jt.t;
     if (a < 0.55) {
       sp = this.judgeSp[this.jt.r] || this.judgeSp.Good;
       k = a < 0.14 ? 1.35 - 0.35 * (a / 0.14) : 1; g.globalAlpha = a < 0.41 ? 1 : 1 - (a - 0.41) / 0.14; w = sp.w * k; h = sp.h * k;
-      g.drawImage(sp.c, cx - w / 2, 70 + 34 - h / 2, w, h);
+      g.drawImage(sp.c, cx - w / 2, jy - h / 2, w, h);
     }
     if (this.combo > 2) {
       var D = this.combo >= 20 ? this.digits.hot : this.digits.n, n = this.combo, nd = n >= 1000 ? 4 : n >= 100 ? 3 : n >= 10 ? 2 : 1;
       a = T - this.ct.t; k = a < 0.18 ? 1.3 - 0.3 * (a / 0.18) : 1; g.globalAlpha = 1;
       var dw = (D[0].w - 40) * k, x0 = cx + (nd * dw) / 2 - dw / 2;   // digits right-to-left, no strings / allocations
-      for (var q = 0; q < nd; q++) { sp = D[n % 10]; n = (n / 10) | 0; w = sp.w * k; h = sp.h * k; g.drawImage(sp.c, x0 - q * dw - w / 2, 150 + 44 - h / 2, w, h); }
+      for (var q = 0; q < nd; q++) { sp = D[n % 10]; n = (n / 10) | 0; w = sp.w * k; h = sp.h * k; g.drawImage(sp.c, x0 - q * dw - w / 2, cy - h / 2, w, h); }
     }
     a = T - this.bt.t;
     if (this.bt.sp && a < 1.1) {
       sp = this.bt.sp; k = a < 0.165 ? 0.4 + 0.75 * (a / 0.165) : a < 0.33 ? 1.15 - 0.15 * ((a - 0.165) / 0.165) : 1;
       g.globalAlpha = a < 0.165 ? a / 0.165 : a < 0.88 ? 1 : 1 - (a - 0.88) / 0.22; var dy = a > 0.88 ? -30 * (a - 0.88) / 0.22 : 0;
-      w = sp.w * k; h = sp.h * k; g.drawImage(sp.c, cx - w / 2, 240 + 48 - h / 2 + dy, w, h);
+      w = sp.w * k; h = sp.h * k; g.drawImage(sp.c, cx - w / 2, by - h / 2 + dy, w, h);
     }
     g.globalAlpha = 1;
   };
   Beat.prototype.finishHold = function (p, frac) {
-    p.hold = 2; this.pts += frac; if (frac >= 1) { this.holds.ok++; this.showJudge('HOLD \u2713', 'Perfect'); this.fxHit(p.lane, 'Great'); } else this.holds.dropped++;
+    p.hold = 2; this.pts += frac;
+    if (frac >= 1) { this.holds.ok++; this.showJudge('HOLD \u2713', 'Perfect'); this.fxHit(p.lane, 'Great'); }
+    else {   // dropped / released early: break combo and drop the multiplier (same as a miss)
+      this.holds.dropped++;
+      if (this.combo >= 3) this.shatter();
+      this.combo = 0; this.fxMiss(p.lane); this.setTier(0); if (this.streak) this.streak = false;
+      this.showJudge('MISS', 'Miss');
+      if (this.combo !== this.ct.n) { this.ct.n = this.combo; this.ct.t = now(); }
+      this.onJudge('Miss', this, p.lane);
+    }
     this.give(p); this.scoreDirty = true;
   };
   // press: returns rating or null (stray). h is already corrected for output + input latency.
