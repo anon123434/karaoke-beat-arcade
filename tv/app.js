@@ -2578,6 +2578,15 @@
     }
   }, true);
 
+  document.addEventListener('keydown', function (e) {
+    if (screen !== 'home' || BUSY.on) return;
+    var t = e.target, k = e.keyCode || e.which;
+    if (t && t.closest && t.closest('#pvPlay') && (k === 32 || e.key === ' ')) {
+      if (e.preventDefault) e.preventDefault();
+      catFocusSet(false); if (songs.length) selectSong(selected); ptrKey(13);
+    }
+  });
+
   // phone play: turning the phone upright mid-song pauses it (the rotate prompt covers the screen) instead of letting the song run unseen
   if (PHONE && window.matchMedia) {
     var portraitMq = window.matchMedia('(orientation: portrait)'), onPortrait = function () { if (portraitMq.matches && screen === 'game' && !finished && !paused) pauseGame(); };

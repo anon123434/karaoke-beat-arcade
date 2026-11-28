@@ -621,8 +621,24 @@ body.nobg .bg { background: #0a0320; }
 .pv-diff { display: flex; align-items: center; gap: 12px; margin-top: 14px; } .pv-l { font-size: 16px; letter-spacing: 3px; color: #c9b8ff; font-weight: 800; }
 .pv-diff .stars { font-size: 24px; }
 .pv-mode { margin-top: 10px; font-size: 21px; color: #ffe9a8; } .pv-mode small { color: #ffffff80; font-size: 16px; margin-left: 6px; }
-.pv-play { margin-top: 14px; width: 100%; text-align: center; padding: 14px 0; border-radius: 20px; font-size: 44px; font-weight: 900; letter-spacing: 6px; color: #3a1a00;
-  background: linear-gradient(180deg, #fffbe6 0%, #ffe27a 30%, #ffb52e 70%, #ff8a1c 100%); box-shadow: 0 0 30px rgba(255,180,46,.65), inset 0 2px 0 rgba(255,255,255,.7), inset 0 -4px 0 rgba(160,70,0,.4); }
+.pv-play, .pv-play * { box-sizing: border-box; }
+.pv-play { margin-top: 14px; display: flex; align-items: center; justify-content: center; align-self: center;
+  width: auto; min-width: 72%; max-width: 100%; padding: 13px 34px; border: 0; cursor: default;
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+  border-radius: 999px; font-size: 32px; color: #1a0828; background: #ffd24a;
+  box-shadow: 0 0 26px rgba(255,210,74,.48), 0 0 0 1px rgba(255,255,255,.2);
+  transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+.pv-play-inner { display: inline-flex; align-items: center; justify-content: center; gap: 12px; line-height: 1; position: relative; z-index: 1; }
+.pv-play-ico { width: .7em; height: .7em; flex: none; display: block; fill: currentColor; }
+.pv-play-txt { font-weight: 900; letter-spacing: .14em; text-indent: .04em; text-transform: uppercase; }
+body.ptr .pv-play, html.ktv-phone .pv-play, html.ktv-touch .pv-play { cursor: pointer; }
+.pv-play:focus { outline: none; }
+@media (hover: hover) and (pointer: fine) {
+  .pv-play:hover { filter: brightness(1.06); box-shadow: 0 0 34px rgba(255,210,74,.7), 0 0 0 1px rgba(255,255,255,.32); }
+}
+.pv-play:active { transform: scale(.97); filter: brightness(.98); }
+.pv-play:focus-visible { box-shadow: 0 0 0 3px #07021a, 0 0 0 6px #3ff2ff, 0 0 28px rgba(63,242,255,.55); filter: none; }
+#kbaRkLink { grid-column: 1 / -1; }
 #home .qr-panel { padding: 14px 18px; height: auto; flex: 1; min-height: 0; justify-content: flex-start; }
 .qr-row { display: flex; gap: 16px; align-items: center; width: 100%; }
 #home .qr-panel .qr-wrap { padding: 8px; border-radius: 14px; }
