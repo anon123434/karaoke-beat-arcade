@@ -75,7 +75,7 @@
     '.rkb-r i{font-style:normal;font-size:21px;font-weight:900}.rkb-r.g i{color:#ffd75e;font-size:26px}',
     '.rkb-e{font-size:17px;color:#ffffffa8;padding:6px 4px}',
     '.rkb-l{font-size:14px;color:#ffffff90;margin-top:2px;text-align:center;letter-spacing:.5px}.rkb-l b{color:#fff}',
-    '#kbaRkLink{grid-column:1/-1;width:100%;margin-top:6px;text-align:center;font-size:15px;letter-spacing:.04em}#kbaRkLink a{color:#cbbcff;font-weight:700;text-decoration:none;border-bottom:1px solid transparent}#kbaRkLink a:hover,#kbaRkLink a:focus{color:#fff;border-bottom-color:#3ff2ff;outline:none}',
+    
     /* before-song banner */
     '#kbaRkPre{position:fixed;left:50%;top:11vh;z-index:9050;transform:translate(-50%,-220%);opacity:0;padding:1vh 3vh;border-radius:3vh;font-family:"SamsungOne","Helvetica Neue",Arial,sans-serif;color:#fff;white-space:nowrap;background:rgba(18,7,44,.9);border:.3vh solid #ffd75e;box-shadow:0 0 4vh rgba(255,215,94,.5);font-size:2.6vh;font-weight:800;pointer-events:none}',
     '#kbaRkPre b{color:#ffd75e}#kbaRkPre.on{animation:rkpre 7s ease-in-out forwards}',
@@ -125,17 +125,12 @@
   }
   function listFor(kind, id) { var t = tops[kind]; return (t && t.songs && t.songs[id]) || null; }
 
-  // ---------- song select: world top 3 (TV) + link ----------
+  // ---------- song select: world top 3 (TV) ----------
   function ensurePanel() {
     var card = $('pvCard'), play = $('pvPlay'); if (!card || !play) return false;
     if (!WEB && !panel) {
       panel = document.createElement('div'); panel.id = 'kbaRkBox';
       card.insertBefore(panel, play);
-    }
-    if (WEB && !$('kbaRkLink')) {
-      var l = document.createElement('div'); l.id = 'kbaRkLink';
-      l.innerHTML = '<a href="/kba/leaderboard" target="_blank" rel="noopener">Leaderboard</a>';
-      if (play.parentNode) play.parentNode.insertBefore(l, play.nextSibling);
     }
     return true;
   }

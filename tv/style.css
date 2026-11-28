@@ -638,7 +638,6 @@ body.ptr .pv-play, html.ktv-phone .pv-play, html.ktv-touch .pv-play { cursor: po
 }
 .pv-play:active { transform: scale(.97); filter: brightness(.98); }
 .pv-play:focus-visible { box-shadow: 0 0 0 3px #07021a, 0 0 0 6px #3ff2ff, 0 0 28px rgba(63,242,255,.55); filter: none; }
-#kbaRkLink { grid-column: 1 / -1; }
 #home .qr-panel { padding: 14px 18px; height: auto; flex: 1; min-height: 0; justify-content: flex-start; }
 .qr-row { display: flex; gap: 16px; align-items: center; width: 100%; }
 #home .qr-panel .qr-wrap { padding: 8px; border-radius: 14px; }
